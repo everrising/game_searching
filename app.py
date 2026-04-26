@@ -80,8 +80,15 @@ class GameCache:
 
 game_cache = GameCache(ttl_seconds=300)
 
-def fetch_games_from_sources() -> Dict[str, Any]:
-    cached = game_cache.get('recent_games')
+def fetch_games_from_sources(search_keywords: List[str] = None, preferred_genres: List[str] = None) -> Dict[str, Any]:
+    search_keywords = search_keywords or []
+    preferred_genres = preferred_genres or []
+    
+    cache_key = 'recent_games'
+    if search_keywords or preferred_genres:
+        cache_key = f"search_{'_'.join(search_keywords)}_{'_'.join(preferred_genres)}"
+    
+    cached = game_cache.get(cache_key)
     if cached:
         logger.info(f"Using cached games ({len(cached.get('games', []))} games)")
         return cached
@@ -91,12 +98,28 @@ def fetch_games_from_sources() -> Dict[str, Any]:
         'steam': 0,
         'ign': 0
     }
+    seen_app_ids = set()
+    
+    search_terms = []
+    if search_keywords:
+        search_terms.extend(search_keywords)
+    if preferred_genres:
+        search_terms.extend(preferred_genres)
     
     if settings.STEAM_ENABLED:
         try:
-            steam_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+            if search_terms:
+                steam_games = steam_crawler.search_games(search_terms, count=settings.MAX_GAMES_PER_SOURCE)
+            else:
+                steam_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+            
+            for game in steam_games:
+                app_id = game.get('app_id', '')
+                if app_id and app_id not in seen_app_ids:
+                    seen_app_ids.add(app_id)
+                    games.append(game)
+            
             source_counts['steam'] = len(steam_games)
-            games.extend(steam_games)
             logger.info(f"Fetched {len(steam_games)} games from Steam")
         except Exception as e:
             logger.warning(f"Steam crawler error: {e}")
@@ -110,15 +133,28 @@ def fetch_games_from_sources() -> Dict[str, Any]:
         except Exception as e:
             logger.warning(f"IGN crawler error: {e}")
     
+    if search_terms:
+        try:
+            extra_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE // 2)
+            for game in extra_games:
+                app_id = game.get('app_id', '')
+                if app_id and app_id not in seen_app_ids:
+                    seen_app_ids.add(app_id)
+                    games.append(game)
+            logger.info(f"Added {len(extra_games)} additional popular games for variety")
+        except Exception as e:
+            logger.warning(f"Error fetching extra games: {e}")
+    
     games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
     
     result = {
         'games': games,
         'source_counts': source_counts,
-        'total': len(games)
+        'total': len(games),
+        'search_terms_used': search_terms
     }
     
-    game_cache.set('recent_games', result)
+    game_cache.set(cache_key, result)
     return result
 
 def calculate_match_score(
@@ -136,6 +172,18 @@ def calculate_match_score(
     game_description = game.get('description', '').lower()
     game_genres = [g.lower() for g in game.get('genres', [])]
     game_review = game.get('review', '').lower()
+    search_keyword = game.get('search_keyword', '').lower()
+    
+    if search_keyword and search_keyword != 'recent':
+        for keyword in search_keywords:
+            if keyword.lower() in search_keyword or search_keyword in keyword.lower():
+                score += 25.0
+                logger.debug(f"Direct Steam search match for '{keyword}': +25.0")
+        
+        for pref_genre in preferred_genres:
+            if pref_genre.lower() in search_keyword or search_keyword in pref_genre.lower():
+                score += 20.0
+                logger.debug(f"Direct Steam search match for genre '{pref_genre}': +20.0")
     
     if not game_genres:
         inferred = infer_game_genre_from_title(game.get('title', ''))
@@ -312,7 +360,7 @@ def recommend_games():
                 'error': '请提供搜索关键词或选择游戏类型'
             }), 400
         
-        games_data = fetch_games_from_sources()
+        games_data = fetch_games_from_sources(search_keywords, preferred_genres)
         recent_games = games_data.get('games', [])
         source_counts = games_data.get('source_counts', {})
         

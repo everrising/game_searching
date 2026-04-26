@@ -31,6 +31,60 @@ class SteamCrawler(BaseCrawler):
             'Referer': 'https://store.steampowered.com/',
         })
     
+    def search_games(self, keywords: List[str], count: int = 20) -> List[Dict[str, Any]]:
+        if not keywords:
+            return self.get_recent_games(count)
+        
+        games = []
+        seen_app_ids = set()
+        
+        search_terms = [' '.join(keywords)]
+        if len(keywords) > 1:
+            search_terms.extend(keywords)
+        
+        for term in search_terms:
+            if len(games) >= count:
+                break
+            
+            try:
+                params = {
+                    'term': term,
+                    'count': min(count, 30),
+                    'cc': 'CN',
+                    'l': 'chinese',
+                }
+                
+                logger.info(f"Searching Steam with keyword: {term}")
+                response = self._get(self.SEARCH_URL, params=params)
+                soup = self._parse_html(response.text)
+                
+                game_items = soup.select('.search_result_row')
+                
+                for item in game_items:
+                    if len(games) >= count:
+                        break
+                    
+                    try:
+                        game = self._parse_game_item(item)
+                        if game and game.get('app_id') and game['app_id'] not in seen_app_ids:
+                            seen_app_ids.add(game['app_id'])
+                            game['search_keyword'] = term
+                            games.append(game)
+                    except Exception as e:
+                        logger.warning(f"Error parsing game item: {e}")
+                        continue
+                
+            except Exception as e:
+                logger.error(f"Error searching Steam with '{term}': {e}")
+                continue
+        
+        logger.info(f"Found {len(games)} games from Steam search (keywords: {keywords})")
+        
+        if not games:
+            return self.get_recent_games(count)
+        
+        return games
+    
     def get_recent_games(self, count: int = 20) -> List[Dict[str, Any]]:
         games = []
         try:
@@ -51,12 +105,13 @@ class SteamCrawler(BaseCrawler):
                 try:
                     game = self._parse_game_item(item)
                     if game:
+                        game['search_keyword'] = 'recent'
                         games.append(game)
                 except Exception as e:
                     logger.warning(f"Error parsing game item: {e}")
                     continue
             
-            logger.info(f"Successfully crawled {len(games)} games from Steam")
+            logger.info(f"Successfully crawled {len(games)} recent games from Steam")
             return games
             
         except Exception as e:

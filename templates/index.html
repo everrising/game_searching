@@ -452,22 +452,24 @@
             }
             
             let html = `
-                <div class="stats-row mb-4" style="background: rgba(255,255,255,0.1); border-radius: 15px; padding: 20px; margin-bottom: 20px;">
-                    <div class="stat-item">
-                        <span class="stat-value">${sourceStats.steam}</span>
-                        <span class="stat-label">Steam游戏</span>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-value">${sourceStats.ign}</span>
-                        <span class="stat-label">IGN游戏</span>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-value">${totalAnalyzed}</span>
-                        <span class="stat-label">共分析</span>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-value">${recommendations.length}</span>
-                        <span class="stat-label">推荐结果</span>
+                <div class="stats-summary mb-4" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 15px; padding: 20px; margin-bottom: 20px;">
+                    <div style="display: flex; justify-content: center; gap: 30px; flex-wrap: wrap;">
+                        <div style="text-align: center;">
+                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${sourceStats.steam}</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">Steam游戏</span>
+                        </div>
+                        <div style="text-align: center;">
+                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${sourceStats.ign}</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">IGN游戏</span>
+                        </div>
+                        <div style="text-align: center;">
+                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${totalAnalyzed}</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">共分析</span>
+                        </div>
+                        <div style="text-align: center;">
+                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${recommendations.length}</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">推荐结果</span>
+                        </div>
                     </div>
                 </div>
                 <p class="text-muted mb-4">
