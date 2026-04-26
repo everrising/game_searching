@@ -437,6 +437,8 @@
         
         function displayResults(data) {
             const recommendations = data.recommendations || [];
+            const sourceStats = data.source_stats || { steam: 0, ign: 0 };
+            const totalAnalyzed = data.total_games_analyzed || 0;
             
             if (recommendations.length === 0) {
                 resultsContent.innerHTML = `
@@ -449,17 +451,43 @@
                 return;
             }
             
-            let html = `<p class="text-muted mb-4">共找到 ${recommendations.length} 个推荐游戏</p>`;
+            let html = `
+                <div class="stats-row mb-4" style="background: rgba(255,255,255,0.1); border-radius: 15px; padding: 20px; margin-bottom: 20px;">
+                    <div class="stat-item">
+                        <span class="stat-value">${sourceStats.steam}</span>
+                        <span class="stat-label">Steam游戏</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value">${sourceStats.ign}</span>
+                        <span class="stat-label">IGN游戏</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value">${totalAnalyzed}</span>
+                        <span class="stat-label">共分析</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value">${recommendations.length}</span>
+                        <span class="stat-label">推荐结果</span>
+                    </div>
+                </div>
+                <p class="text-muted mb-4">
+                    <i class="bi bi-info-circle"></i> 推荐已按AI打分相关性从高到低排列（#1 最相关）
+                </p>
+            `;
             
             recommendations.forEach((item, index) => {
                 const game = item.game;
                 const description = item.description;
+                const matchScore = game.match_score || 0;
                 
                 html += `
                     <div class="game-card">
                         <div class="game-header">
                             <h3 class="game-title">#${index + 1} ${game.title}</h3>
-                            <span class="game-badge">${game.source}</span>
+                            <div style="display: flex; gap: 10px; align-items: center;">
+                                <span class="game-badge">AI评分: ${matchScore.toFixed(1)}</span>
+                                <span class="game-badge">${game.source}</span>
+                            </div>
                         </div>
                         
                         <div class="game-meta">

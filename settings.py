@@ -29,22 +29,21 @@ PORT = int(os.environ.get('FLASK_PORT', 5000))
 # 大模型服务配置
 # ==========================================
 
-LLM_PROVIDER = os.environ.get('LLM_PROVIDER', 'mock')
+MODEL_PROVIDER = os.environ.get('MODEL_PROVIDER', os.environ.get('LLM_PROVIDER', 'mock'))
+API_KEY = os.environ.get('API_KEY', '')
+MODEL_NAME = os.environ.get('MODEL_NAME', '')
 
-OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
-
-OPENAI_MODEL = os.environ.get('OPENAI_MODEL', 'gpt-3.5-turbo')
-
+OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', API_KEY if MODEL_PROVIDER == 'openai' else '')
+OPENAI_MODEL = os.environ.get('OPENAI_MODEL', MODEL_NAME if MODEL_PROVIDER == 'openai' else 'gpt-3.5-turbo')
 OPENAI_MAX_TOKENS = int(os.environ.get('OPENAI_MAX_TOKENS', 1500))
-
 OPENAI_TEMPERATURE = float(os.environ.get('OPENAI_TEMPERATURE', 0.7))
 
-DEEPSEEK_API_KEY = os.environ.get('DEEPSEEK_API_KEY', '')
-DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')
+DEEPSEEK_API_KEY = os.environ.get('DEEPSEEK_API_KEY', API_KEY if MODEL_PROVIDER == 'deepseek' else '')
+DEEPSEEK_MODEL = os.environ.get('DEEPSEEK_MODEL', MODEL_NAME if MODEL_PROVIDER == 'deepseek' else 'deepseek-chat')
 DEEPSEEK_BASE_URL = os.environ.get('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1')
 
-QIANWEN_API_KEY = os.environ.get('DASHSCOPE_API_KEY', '')
-QIANWEN_MODEL = os.environ.get('QIANWEN_MODEL', 'qwen-plus')
+QIANWEN_API_KEY = os.environ.get('DASHSCOPE_API_KEY', API_KEY if MODEL_PROVIDER == 'qianwen' else '')
+QIANWEN_MODEL = os.environ.get('QIANWEN_MODEL', MODEL_NAME if MODEL_PROVIDER == 'qianwen' else 'qwen-plus')
 
 MODEL_SERVICE_MAP = {
     'openai': {
@@ -86,8 +85,8 @@ MODEL_SERVICE_MAP = {
 }
 
 def get_configured_provider():
-    if LLM_PROVIDER != 'mock':
-        return LLM_PROVIDER
+    if MODEL_PROVIDER != 'mock':
+        return MODEL_PROVIDER
     
     for provider_name, config in MODEL_SERVICE_MAP.items():
         if provider_name == 'mock':
@@ -412,7 +411,7 @@ def print_config_summary():
     print(f"\n【大模型配置】")
     print(f"  当前提供商: {LLM_CONFIG['name']}")
     print(f"  模型: {LLM_CONFIG['model']}")
-    if LLM_PROVIDER != 'mock':
+    if MODEL_PROVIDER != 'mock':
         api_key = LLM_CONFIG.get('api_key', '')
         if api_key:
             masked_key = mask_api_key(api_key)
@@ -447,9 +446,9 @@ def print_config_summary():
     print("  - 生产环境请禁用调试模式")
     
     print(f"\n【提示】")
-    print("  要切换模型服务，请设置环境变量 LLM_PROVIDER")
-    print("  例如: set LLM_PROVIDER=deepseek  (Windows)")
-    print("  例如: export LLM_PROVIDER=qianwen  (Linux/Mac)")
+    print("  要切换模型服务，请设置环境变量 MODEL_PROVIDER")
+    print("  例如: set MODEL_PROVIDER=deepseek  (Windows)")
+    print("  例如: export MODEL_PROVIDER=qianwen  (Linux/Mac)")
     print("="*60 + "\n")
     
     security_manager.print_security_report()

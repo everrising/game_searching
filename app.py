@@ -80,17 +80,22 @@ class GameCache:
 
 game_cache = GameCache(ttl_seconds=300)
 
-def fetch_games_from_sources() -> List[Dict[str, Any]]:
+def fetch_games_from_sources() -> Dict[str, Any]:
     cached = game_cache.get('recent_games')
     if cached:
-        logger.info(f"Using cached games ({len(cached)} games)")
+        logger.info(f"Using cached games ({len(cached.get('games', []))} games)")
         return cached
     
     games = []
+    source_counts = {
+        'steam': 0,
+        'ign': 0
+    }
     
     if settings.STEAM_ENABLED:
         try:
             steam_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+            source_counts['steam'] = len(steam_games)
             games.extend(steam_games)
             logger.info(f"Fetched {len(steam_games)} games from Steam")
         except Exception as e:
@@ -99,6 +104,7 @@ def fetch_games_from_sources() -> List[Dict[str, Any]]:
     if settings.IGN_ENABLED:
         try:
             ign_games = ign_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+            source_counts['ign'] = len(ign_games)
             games.extend(ign_games)
             logger.info(f"Fetched {len(ign_games)} games from IGN")
         except Exception as e:
@@ -106,8 +112,14 @@ def fetch_games_from_sources() -> List[Dict[str, Any]]:
     
     games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
     
-    game_cache.set('recent_games', games)
-    return games
+    result = {
+        'games': games,
+        'source_counts': source_counts,
+        'total': len(games)
+    }
+    
+    game_cache.set('recent_games', result)
+    return result
 
 def calculate_match_score(
     game: Dict[str, Any],
@@ -300,7 +312,9 @@ def recommend_games():
                 'error': '请提供搜索关键词或选择游戏类型'
             }), 400
         
-        recent_games = fetch_games_from_sources()
+        games_data = fetch_games_from_sources()
+        recent_games = games_data.get('games', [])
+        source_counts = games_data.get('source_counts', {})
         
         if not recent_games:
             return jsonify({
@@ -349,7 +363,11 @@ def recommend_games():
                 'expanded_keywords': expand_keywords(search_keywords),
                 'genres': preferred_genres
             },
-            'total_games_analyzed': len(recent_games)
+            'total_games_analyzed': len(recent_games),
+            'source_stats': {
+                'steam': source_counts.get('steam', 0),
+                'ign': source_counts.get('ign', 0)
+            }
         })
     except Exception as e:
         logger.error(f"Error in recommendation: {str(e)}", exc_info=True)
