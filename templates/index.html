@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>游戏搜索推荐系统</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #667eea;
+            --secondary-color: #764ba2;
+            --dark-bg: #1a1a2e;
+            --card-bg: #16213e;
+            --text-light: #eaeaea;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        .main-container {
+            padding: 20px 0;
+        }
+        
+        .header-section {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        
+        .header-section h1 {
+            color: white;
+            font-size: 2.5rem;
+            font-weight: 700;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+            margin-bottom: 10px;
+        }
+        
+        .header-section p {
+            color: rgba(255,255,255,0.9);
+            font-size: 1.1rem;
+        }
+        
+        .search-card {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+        
+        .search-card h2 {
+            color: #333;
+            font-size: 1.3rem;
+            margin-bottom: 20px;
+            font-weight: 600;
+        }
+        
+        .genre-tag {
+            display: inline-block;
+            padding: 8px 16px;
+            margin: 5px;
+            border-radius: 25px;
+            background: #f0f0f0;
+            color: #555;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 0.9rem;
+            user-select: none;
+        }
+        
+        .genre-tag:hover {
+            background: #e0e0e0;
+            transform: translateY(-2px);
+        }
+        
+        .genre-tag.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-primary-custom {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            padding: 12px 40px;
+            border-radius: 30px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: white;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-primary-custom:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
+            color: white;
+        }
+        
+        .btn-primary-custom:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .results-section {
+            display: none;
+        }
+        
+        .game-card {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        
+        .game-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 15px 40px rgba(0,0,0,0.15);
+        }
+        
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 15px;
+        }
+        
+        .game-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #333;
+            margin: 0;
+        }
+        
+        .game-badge {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        
+        .game-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        
+        .meta-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 12px;
+            background: #f8f9fa;
+            border-radius: 15px;
+            font-size: 0.85rem;
+            color: #555;
+        }
+        
+        .game-genres {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        
+        .genre-badge {
+            background: #e9ecef;
+            color: #495057;
+            padding: 4px 10px;
+            border-radius: 15px;
+            font-size: 0.8rem;
+        }
+        
+        .game-description {
+            color: #555;
+            line-height: 1.8;
+            font-size: 0.95rem;
+        }
+        
+        .game-description h3 {
+            color: #333;
+            font-size: 1.1rem;
+            margin-top: 15px;
+            margin-bottom: 8px;
+        }
+        
+        .game-description p {
+            margin-bottom: 10px;
+        }
+        
+        .game-description ul {
+            margin-bottom: 10px;
+            padding-left: 20px;
+        }
+        
+        .loading-spinner {
+            text-align: center;
+            padding: 40px;
+        }
+        
+        .spinner-border-custom {
+            width: 3rem;
+            height: 3rem;
+            border-width: 0.3em;
+            color: #667eea;
+        }
+        
+        .loading-text {
+            color: #555;
+            margin-top: 15px;
+            font-size: 1rem;
+        }
+        
+        .error-message {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            border-radius: 10px;
+            padding: 20px;
+            color: #721c24;
+            margin-bottom: 20px;
+        }
+        
+        .no-results {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        
+        .no-results i {
+            font-size: 3rem;
+            margin-bottom: 15px;
+            color: #ccc;
+        }
+        
+        .stats-row {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-item {
+            text-align: center;
+            color: white;
+        }
+        
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            display: block;
+        }
+        
+        .stat-label {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+        
+        @media (max-width: 768px) {
+            .header-section h1 {
+                font-size: 1.8rem;
+            }
+            
+            .search-card {
+                padding: 20px;
+            }
+            
+            .genre-tag {
+                padding: 6px 12px;
+                font-size: 0.85rem;
+            }
+            
+            .stats-row {
+                flex-direction: column;
+                gap: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="main-container">
+        <div class="container">
+            <header class="header-section">
+                <h1><i class="bi bi-joystick"></i> 游戏搜索推荐系统</h1>
+                <p>智能发现近期热门游戏，为您提供个性化推荐</p>
+                <div class="stats-row mt-4">
+                    <div class="stat-item">
+                        <span class="stat-value">Steam</span>
+                        <span class="stat-label">平台支持</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value">IGN</span>
+                        <span class="stat-label">专业评测</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value">AI</span>
+                        <span class="stat-label">智能推荐</span>
+                    </div>
+                </div>
+            </header>
+            
+            <div class="search-card">
+                <h2><i class="bi bi-search"></i> 告诉我们您的游戏偏好</h2>
+                
+                <div class="mb-4">
+                    <label class="form-label fw-semibold">搜索关键词</label>
+                    <input type="text" class="form-control form-control-lg" id="searchInput" 
+                           placeholder="例如：开放世界、角色扮演、动作冒险...">
+                    <div class="form-text text-muted">输入您感兴趣的游戏关键词，如"赛博朋克"、"像素风格"等</div>
+                </div>
+                
+                <div class="mb-4">
+                    <label class="form-label fw-semibold">偏好游戏类型（可多选）</label>
+                    <div class="genre-container" id="genreContainer">
+                        {% for genre in genres %}
+                        <span class="genre-tag" data-genre="{{ genre }}">{{ genre }}</span>
+                        {% endfor %}
+                    </div>
+                </div>
+                
+                <div class="text-center">
+                    <button type="button" class="btn btn-primary-custom" id="searchBtn">
+                        <i class="bi bi-magic"></i> 获取推荐
+                    </button>
+                </div>
+            </div>
+            
+            <div class="results-section" id="resultsSection">
+                <div class="search-card">
+                    <h2><i class="bi bi-star-fill"></i> 推荐结果</h2>
+                    <div id="resultsContent">
+                    </div>
+                </div>
+            </div>
+            
+            <footer class="text-center mt-5 mb-3">
+                <p class="text-white-50 small">
+                    数据来源：Steam、IGN | 智能推荐：AI模型
+                </p>
+            </footer>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let selectedGenres = new Set();
+        
+        document.querySelectorAll('.genre-tag').forEach(tag => {
+            tag.addEventListener('click', function() {
+                const genre = this.dataset.genre;
+                if (selectedGenres.has(genre)) {
+                    selectedGenres.delete(genre);
+                    this.classList.remove('active');
+                } else {
+                    selectedGenres.add(genre);
+                    this.classList.add('active');
+                }
+            });
+        });
+        
+        const searchBtn = document.getElementById('searchBtn');
+        const searchInput = document.getElementById('searchInput');
+        const resultsSection = document.getElementById('resultsSection');
+        const resultsContent = document.getElementById('resultsContent');
+        
+        searchBtn.addEventListener('click', performSearch);
+        searchInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                performSearch();
+            }
+        });
+        
+        function performSearch() {
+            const searchText = searchInput.value.trim();
+            const genresArray = Array.from(selectedGenres);
+            
+            if (!searchText && genresArray.length === 0) {
+                showError('请至少输入搜索关键词或选择一个游戏类型');
+                return;
+            }
+            
+            showLoading();
+            
+            fetch('/api/games/recommend', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    input: searchText,
+                    genres: genresArray
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    displayResults(data);
+                } else {
+                    showError(data.error || '获取推荐失败，请稍后重试');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showError('网络错误，请检查连接后重试');
+            });
+        }
+        
+        function showLoading() {
+            resultsSection.style.display = 'block';
+            resultsContent.innerHTML = `
+                <div class="loading-spinner">
+                    <div class="spinner-border spinner-border-custom" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="loading-text">正在为您搜索并生成游戏推荐...</p>
+                    <p class="loading-text text-muted small">（可能需要几秒钟时间）</p>
+                </div>
+            `;
+        }
+        
+        function showError(message) {
+            resultsSection.style.display = 'block';
+            resultsContent.innerHTML = `
+                <div class="error-message">
+                    <i class="bi bi-exclamation-triangle-fill"></i> ${message}
+                </div>
+            `;
+        }
+        
+        function displayResults(data) {
+            const recommendations = data.recommendations || [];
+            
+            if (recommendations.length === 0) {
+                resultsContent.innerHTML = `
+                    <div class="no-results">
+                        <i class="bi bi-emoji-frown"></i>
+                        <h4>未找到匹配的游戏</h4>
+                        <p>请尝试修改搜索关键词或游戏类型</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            let html = `<p class="text-muted mb-4">共找到 ${recommendations.length} 个推荐游戏</p>`;
+            
+            recommendations.forEach((item, index) => {
+                const game = item.game;
+                const description = item.description;
+                
+                html += `
+                    <div class="game-card">
+                        <div class="game-header">
+                            <h3 class="game-title">#${index + 1} ${game.title}</h3>
+                            <span class="game-badge">${game.source}</span>
+                        </div>
+                        
+                        <div class="game-meta">
+                            ${game.release_date ? `<span class="meta-item"><i class="bi bi-calendar"></i> ${game.release_date}</span>` : ''}
+                            ${game.price && game.price !== 'N/A' ? `<span class="meta-item"><i class="bi bi-tag"></i> ${game.price}</span>` : ''}
+                            ${game.review ? `<span class="meta-item"><i class="bi bi-hand-thumbs-up"></i> ${game.review}</span>` : ''}
+                            ${game.score ? `<span class="meta-item"><i class="bi bi-star"></i> ${game.score}</span>` : ''}
+                        </div>
+                        
+                        ${game.genres && game.genres.length > 0 ? `
+                            <div class="game-genres">
+                                ${game.genres.map(g => `<span class="genre-badge">${g}</span>`).join('')}
+                            </div>
+                        ` : ''}
+                        
+                        <div class="game-description">
+                            ${formatDescription(description)}
+                        </div>
+                        
+                        ${game.url ? `
+                            <div class="mt-3">
+                                <a href="${game.url}" target="_blank" class="btn btn-outline-primary btn-sm">
+                                    <i class="bi bi-box-arrow-up-right"></i> 查看详情
+                                </a>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            });
+            
+            resultsContent.innerHTML = html;
+        }
+        
+        function formatDescription(text) {
+            if (!text) return '';
+            
+            let formatted = text
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                .replace(/^### (.*?)$/gm, '<h3>$1</h3>')
+                .replace(/^## (.*?)$/gm, '<h3>$1</h3>')
+                .replace(/^# (.*?)$/gm, '<h2>$1</h2>')
+                .replace(/^- (.*?)$/gm, '<li>$1</li>')
+                .replace(/\n\n/g, '</p><p>')
+                .replace(/\n/g, '<br>');
+            
+            formatted = formatted.replace(/(<li>.*?<\/li>)(?!<\/ul>)/gs, '<ul>$&</ul>');
+            
+            return `<p>${formatted}</p>`;
+        }
+    </script>
+</body>
+</html>
