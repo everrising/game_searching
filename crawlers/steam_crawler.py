@@ -2,8 +2,24 @@ from .base_crawler import BaseCrawler
 from typing import List, Dict, Any
 import logging
 from datetime import datetime
+import re
 
 logger = logging.getLogger(__name__)
+
+TITLE_GENRE_KEYWORDS = {
+    '动作': ['战斗', '打击', '格斗', '动作', 'action', 'warrior', 'ninja', 'samurai', '战士', '刺客'],
+    '冒险': ['冒险', '探险', 'adventure', '探索', '解谜', 'puzzle', '迷宫', 'quest'],
+    '角色扮演': ['rpg', '角色扮演', 'role', '养成', '幻想', 'fantasy', '史诗', '传说', '英雄'],
+    '射击': ['射击', 'shooter', 'fps', 'tps', '枪战', '打枪', '狙击', '枪'],
+    '策略': ['策略', '战棋', '战略', 'strategy', '战术', '塔防', 'defense', '模拟'],
+    '恐怖': ['恐怖', 'horror', '惊悚', 'scary', '生存', 'survival', '丧尸', '僵尸', '幽灵', '鬼'],
+    '休闲': ['休闲', 'casual', '放松', '轻松', '放置', 'idle', '益智', '拼图'],
+    '模拟': ['模拟', 'sim', '经营', '建造', 'city', '农场', '工厂', '生活'],
+    '体育': ['体育', 'sport', '足球', '篮球', '网球', '赛车', '竞速', 'race'],
+    '开放世界': ['开放世界', 'open world', '沙盒', 'sandbox', '自由', '探索'],
+    '独立游戏': ['独立', 'indie', '像素', '复古', '创意'],
+    '多人': ['多人', 'multiplayer', '联机', '合作', 'coop', '对战', '竞技'],
+}
 
 class SteamCrawler(BaseCrawler):
     BASE_URL = "https://store.steampowered.com"
@@ -47,6 +63,18 @@ class SteamCrawler(BaseCrawler):
             logger.error(f"Error crawling Steam: {e}")
             return self._get_sample_games()
     
+    def _infer_genres_from_title(self, title: str, description: str = '') -> List[str]:
+        inferred = set()
+        text = f"{title} {description}".lower()
+        
+        for genre, keywords in TITLE_GENRE_KEYWORDS.items():
+            for keyword in keywords:
+                if keyword.lower() in text:
+                    inferred.add(genre)
+                    break
+        
+        return list(inferred)
+    
     def _parse_game_item(self, item) -> Dict[str, Any]:
         title_elem = item.select_one('.title')
         title = self._clean_text(title_elem.text) if title_elem else '未知游戏'
@@ -61,6 +89,9 @@ class SteamCrawler(BaseCrawler):
         price_elem = item.select_one('.search_price')
         price = self._clean_text(price_elem.text) if price_elem else '免费'
         
+        if not price or '免费' in price:
+            price = '免费'
+        
         image_elem = item.select_one('.search_capsule img')
         image_url = image_elem.get('src', '') if image_elem else ''
         
@@ -71,6 +102,12 @@ class SteamCrawler(BaseCrawler):
             if genre:
                 genres.append(genre)
         
+        if not genres:
+            inferred = self._infer_genres_from_title(title, '')
+            if inferred:
+                genres = inferred
+                logger.debug(f"Inferred genres for '{title}': {genres}")
+        
         description = ''
         desc_elem = item.select_one('.search_description')
         if desc_elem:
@@ -78,6 +115,11 @@ class SteamCrawler(BaseCrawler):
         
         review_elem = item.select_one('.search_review_summary')
         review = self._clean_text(review_elem.get('data-tooltip-html', '')) if review_elem else ''
+        
+        if not genres and description:
+            inferred = self._infer_genres_from_title(title, description)
+            if inferred:
+                genres = inferred
         
         return {
             'title': title,
@@ -90,6 +132,7 @@ class SteamCrawler(BaseCrawler):
             'description': description,
             'review': review,
             'source': 'Steam',
+            'inferred_genres': len(genre_elems) == 0 and len(genres) > 0,
             'crawled_at': datetime.now().isoformat()
         }
     
@@ -106,6 +149,7 @@ class SteamCrawler(BaseCrawler):
                 'description': '艾尔登法环是一款动作角色扮演游戏，由FromSoftware开发，万代南梦宫娱乐发行。',
                 'review': '特别好评',
                 'source': 'Steam',
+                'inferred_genres': False,
                 'crawled_at': datetime.now().isoformat()
             },
             {
@@ -119,6 +163,7 @@ class SteamCrawler(BaseCrawler):
                 'description': '博德之门3是一款基于龙与地下城规则的角色扮演游戏。',
                 'review': '好评如潮',
                 'source': 'Steam',
+                'inferred_genres': False,
                 'crawled_at': datetime.now().isoformat()
             }
         ]
