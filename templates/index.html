@@ -264,6 +264,166 @@
             opacity: 0.9;
         }
         
+        .game-title-link {
+            cursor: pointer;
+            transition: color 0.3s ease;
+        }
+        
+        .game-title-link:hover {
+            color: #667eea;
+            text-decoration: underline;
+        }
+        
+        .modal-backdrop-custom {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(5px);
+        }
+        
+        .modal-content-custom {
+            border-radius: 20px;
+            border: none;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
+        }
+        
+        .modal-header-custom {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 20px 20px 0 0;
+            border-bottom: none;
+        }
+        
+        .modal-header-custom .btn-close {
+            filter: invert(1);
+        }
+        
+        .detail-section {
+            margin-bottom: 20px;
+        }
+        
+        .detail-section h5 {
+            color: #333;
+            font-weight: 600;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .detail-section h5 i {
+            color: #667eea;
+        }
+        
+        .purchase-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 16px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 10px;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            margin: 5px;
+        }
+        
+        .purchase-link:hover {
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .review-link {
+            display: block;
+            padding: 12px 16px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            margin-bottom: 8px;
+            text-decoration: none;
+            color: #333;
+            transition: all 0.3s ease;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .review-link:hover {
+            background: #e9ecef;
+            color: #667eea;
+        }
+        
+        .review-score {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 15px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        
+        .publisher-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+        
+        .publisher-info a {
+            color: #667eea;
+            text-decoration: none;
+        }
+        
+        .publisher-info a:hover {
+            text-decoration: underline;
+        }
+        
+        .tag-item {
+            display: inline-block;
+            padding: 6px 12px;
+            background: #e9ecef;
+            border-radius: 15px;
+            font-size: 0.85rem;
+            margin: 3px;
+            color: #495057;
+        }
+        
+        .detail-loading {
+            text-align: center;
+            padding: 40px;
+        }
+        
+        .detail-error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        
+        .info-item {
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+        
+        .info-label {
+            font-size: 0.8rem;
+            color: #666;
+            margin-bottom: 4px;
+        }
+        
+        .info-value {
+            font-weight: 600;
+            color: #333;
+        }
+        
         @media (max-width: 768px) {
             .header-section h1 {
                 font-size: 1.8rem;
@@ -281,6 +441,10 @@
             .stats-row {
                 flex-direction: column;
                 gap: 15px;
+            }
+            
+            .info-grid {
+                grid-template-columns: 1fr;
             }
         }
     </style>
@@ -346,6 +510,28 @@
                     数据来源：Steam、IGN | 智能推荐：AI模型
                 </p>
             </footer>
+        </div>
+    </div>
+    
+    <div class="modal fade" id="gameDetailModal" tabindex="-1" aria-labelledby="gameDetailModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content modal-content-custom">
+                <div class="modal-header modal-header-custom">
+                    <h5 class="modal-title" id="gameDetailModalLabel">
+                        <i class="bi bi-joystick"></i>
+                        <span id="modalGameTitle">游戏详情</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="modalBody">
+                    <div class="detail-loading">
+                        <div class="spinner-border" style="color: #667eea;" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="mt-3 text-muted">正在获取游戏详情...</p>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
     
@@ -481,11 +667,17 @@
                 const game = item.game;
                 const description = item.description;
                 const matchScore = game.match_score || 0;
+                const gameData = encodeURIComponent(JSON.stringify(game));
                 
                 html += `
                     <div class="game-card">
                         <div class="game-header">
-                            <h3 class="game-title">#${index + 1} ${game.title}</h3>
+                            <h3 class="game-title">
+                                #${index + 1} 
+                                <span class="game-title-link" onclick='showGameDetail(${JSON.stringify(game).replace(/'/g, "\\'")})'>
+                                    ${game.title}
+                                </span>
+                            </h3>
                             <div style="display: flex; gap: 10px; align-items: center;">
                                 <span class="game-badge">AI评分: ${matchScore.toFixed(1)}</span>
                                 <span class="game-badge">${game.source}</span>
@@ -539,6 +731,240 @@
             formatted = formatted.replace(/(<li>.*?<\/li>)(?!<\/ul>)/gs, '<ul>$&</ul>');
             
             return `<p>${formatted}</p>`;
+        }
+        
+        let gameDetailModal;
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            const modalElement = document.getElementById('gameDetailModal');
+            if (modalElement) {
+                gameDetailModal = new bootstrap.Modal(modalElement);
+            }
+        });
+        
+        function showGameDetail(game) {
+            if (!gameDetailModal) {
+                const modalElement = document.getElementById('gameDetailModal');
+                gameDetailModal = new bootstrap.Modal(modalElement);
+            }
+            
+            document.getElementById('modalGameTitle').textContent = game.title || '游戏详情';
+            document.getElementById('modalBody').innerHTML = `
+                <div class="detail-loading">
+                    <div class="spinner-border" style="color: #667eea;" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-3 text-muted">正在获取游戏详情...</p>
+                </div>
+            `;
+            
+            gameDetailModal.show();
+            
+            fetch('/api/games/detail', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ game: game })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success && data.details) {
+                    renderGameDetails(data.details, game);
+                } else {
+                    showDetailError(data.error || '获取详情失败');
+                }
+            })
+            .catch(error => {
+                console.error('Error fetching game details:', error);
+                showDetailError('网络错误，请稍后重试');
+            });
+        }
+        
+        function showDetailError(message) {
+            document.getElementById('modalBody').innerHTML = `
+                <div class="detail-error">
+                    <i class="bi bi-exclamation-triangle-fill"></i> ${message}
+                </div>
+            `;
+        }
+        
+        function renderGameDetails(details, basicGame) {
+            const modalBody = document.getElementById('modalBody');
+            let html = '';
+            
+            html += `<div class="info-grid mb-4">`;
+            
+            if (basicGame.release_date) {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">发行日期</div>
+                        <div class="info-value">${basicGame.release_date}</div>
+                    </div>
+                `;
+            }
+            
+            if (basicGame.price && basicGame.price !== 'N/A') {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">价格</div>
+                        <div class="info-value">${basicGame.price}</div>
+                    </div>
+                `;
+            }
+            
+            if (details.publisher) {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">发行商</div>
+                        <div class="info-value">
+                            ${details.publisher_url ? 
+                                `<a href="${details.publisher_url}" target="_blank" style="color: #667eea;">${details.publisher}</a>` : 
+                                details.publisher
+                            }
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (details.developer) {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">开发商</div>
+                        <div class="info-value">
+                            ${details.developer_url ? 
+                                `<a href="${details.developer_url}" target="_blank" style="color: #667eea;">${details.developer}</a>` : 
+                                details.developer
+                            }
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (basicGame.review) {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">用户评价</div>
+                        <div class="info-value">${basicGame.review}</div>
+                    </div>
+                `;
+            }
+            
+            if (details.metascore) {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">Metascore</div>
+                        <div class="info-value" style="color: #667eea; font-size: 1.2rem;">${details.metascore}</div>
+                    </div>
+                `;
+            }
+            
+            if (basicGame.score) {
+                html += `
+                    <div class="info-item">
+                        <div class="info-label">评分</div>
+                        <div class="info-value">${basicGame.score}</div>
+                    </div>
+                `;
+            }
+            
+            html += `</div>`;
+            
+            if (basicGame.genres && basicGame.genres.length > 0) {
+                html += `
+                    <div class="detail-section">
+                        <h5><i class="bi bi-tags"></i> 游戏类型</h5>
+                        <div>
+                            ${basicGame.genres.map(g => `<span class="tag-item">${g}</span>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (details.tags && details.tags.length > 0) {
+                html += `
+                    <div class="detail-section">
+                        <h5><i class="bi bi-hash"></i> 详细标签</h5>
+                        <div>
+                            ${details.tags.map(t => `<span class="tag-item">${t}</span>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (details.purchase_links && details.purchase_links.length > 0) {
+                html += `
+                    <div class="detail-section">
+                        <h5><i class="bi bi-cart-plus"></i> 购买链接</h5>
+                        <div class="mb-2">
+                            ${details.purchase_links.map(link => `
+                                <a href="${link.url}" target="_blank" class="purchase-link">
+                                    <i class="bi bi-box-arrow-up-right"></i>
+                                    ${link.platform}
+                                    ${link.price && link.price !== 'N/A' ? `<span style="opacity: 0.9;">(${link.price})</span>` : ''}
+                                </a>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (details.review_links && details.review_links.length > 0) {
+                html += `
+                    <div class="detail-section">
+                        <h5><i class="bi bi-journal-text"></i> 专家评测</h5>
+                        ${details.review_links.map(link => `
+                            <a href="${link.url}" target="_blank" class="review-link">
+                                <span>
+                                    <i class="bi bi-box-arrow-up-right"></i>
+                                    ${link.source}
+                                    ${link.note ? `<span class="text-muted small ms-2">${link.note}</span>` : ''}
+                                </span>
+                                ${link.score && link.score !== 'N/A' ? 
+                                    `<span class="review-score">${link.score}</span>` : ''
+                                }
+                            </a>
+                        `).join('')}
+                    </div>
+                `;
+            }
+            
+            if (details.languages && details.languages.length > 0) {
+                html += `
+                    <div class="detail-section">
+                        <h5><i class="bi bi-globe"></i> 支持语言</h5>
+                        <div>
+                            ${details.languages.map(l => `<span class="tag-item">${l}</span>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (details.system_requirements && details.system_requirements.minimum) {
+                html += `
+                    <div class="detail-section">
+                        <h5><i class="bi bi-pc-display"></i> 系统需求</h5>
+                        <div class="p-3 bg-light rounded" style="font-size: 0.9rem; color: #555; max-height: 200px; overflow-y: auto;">
+                            ${details.system_requirements.minimum.replace(/\n/g, '<br>')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            if (!html) {
+                html = `
+                    <div class="text-center text-muted py-4">
+                        <p>暂无更多详细信息</p>
+                        ${basicGame.url ? `
+                            <a href="${basicGame.url}" target="_blank" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-box-arrow-up-right"></i> 访问原页面
+                            </a>
+                        ` : ''}
+                    </div>
+                `;
+            }
+            
+            modalBody.innerHTML = html;
         }
     </script>
 </body>

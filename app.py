@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify
 from crawlers.steam_crawler import SteamCrawler
 from crawlers.ign_crawler import IgnCrawler
+from crawlers.game_detail_crawler import GameDetailCrawler
 from llm.generator import GameDescriptionGenerator
 import settings
 from utils.security import setup_secure_logging
@@ -21,6 +22,7 @@ settings.print_config_summary()
 
 steam_crawler = SteamCrawler(timeout=settings.CRAWLER_TIMEOUT)
 ign_crawler = IgnCrawler(timeout=settings.CRAWLER_TIMEOUT)
+detail_crawler = GameDetailCrawler(timeout=settings.CRAWLER_TIMEOUT)
 llm_generator = GameDescriptionGenerator()
 
 KEYWORD_SYNONYMS = {
@@ -432,6 +434,53 @@ def health_check():
         'timestamp': datetime.now().isoformat(),
         'llm_provider': settings.LLM_CONFIG['name']
     })
+
+@app.route('/api/games/detail', methods=['POST'])
+def get_game_detail():
+    try:
+        data = request.get_json() or {}
+        game = data.get('game', {})
+        
+        if not game:
+            return jsonify({
+                'success': False,
+                'error': '缺少游戏信息'
+            }), 400
+        
+        logger.info(f"Fetching details for game: {game.get('title', 'Unknown')}")
+        
+        details = detail_crawler.get_game_details(game)
+        
+        return jsonify({
+            'success': True,
+            'details': details
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching game details: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/games/<app_id>/detail', methods=['GET'])
+def get_steam_game_detail(app_id):
+    try:
+        logger.info(f"Fetching Steam details for app_id: {app_id}")
+        
+        details = detail_crawler.get_steam_app_details(app_id)
+        
+        return jsonify({
+            'success': True,
+            'details': details
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching Steam game details: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
 
 if __name__ == '__main__':
     app.run(
