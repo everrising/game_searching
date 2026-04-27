@@ -2,6 +2,7 @@ from flask import Flask, render_template, request, jsonify
 from crawlers.steam_crawler import SteamCrawler
 from crawlers.ign_crawler import IgnCrawler
 from crawlers.game_detail_crawler import GameDetailCrawler
+from crawlers.image_search_crawler import ImageSearchCrawler
 from llm.generator import GameDescriptionGenerator
 from graph_builder import game_graph, classic_game_graph
 import settings
@@ -24,6 +25,7 @@ settings.print_config_summary()
 steam_crawler = SteamCrawler(timeout=settings.CRAWLER_TIMEOUT)
 ign_crawler = IgnCrawler(timeout=settings.CRAWLER_TIMEOUT)
 detail_crawler = GameDetailCrawler(timeout=settings.CRAWLER_TIMEOUT)
+image_search_crawler = ImageSearchCrawler(timeout=settings.CRAWLER_TIMEOUT)
 llm_generator = GameDescriptionGenerator()
 
 KEYWORD_SYNONYMS = {
@@ -108,6 +110,27 @@ def fetch_classic_games(search_keywords: List[str] = None, preferred_genres: Lis
             game['inferred_genres'] = False
         if 'ign_score' not in game and 'score' in game:
             game['ign_score'] = game['score']
+        
+        if not game.get('capsule_image'):
+            try:
+                image_result = image_search_crawler.get_game_images(
+                    game['title'], 
+                    game.get('genres', [])
+                )
+                if image_result.get('capsule_image'):
+                    game['capsule_image'] = image_result['capsule_image']
+                    game['image_url'] = image_result['image_url']
+                    if image_result.get('source'):
+                        game['image_source'] = image_result['source']
+                    if image_result.get('app_id') and image_result['app_id'] != game.get('app_id'):
+                        if 'steam_' not in game['app_id']:
+                            game['original_app_id'] = game['app_id']
+                            game['app_id'] = image_result['app_id']
+                    if image_result.get('url') and not game.get('url'):
+                        game['url'] = image_result['url']
+                    logger.info(f"Found cover image for '{game['title']}' from {image_result.get('source', 'unknown')}")
+            except Exception as e:
+                logger.warning(f"Failed to get image for '{game['title']}': {e}")
     
     classic_game_graph.add_games(classic_games)
     logger.info(f"Added {len(classic_games)} classic games to classic game graph")
