@@ -135,16 +135,24 @@ class SteamCrawler(BaseCrawler):
         title = self._clean_text(title_elem.text) if title_elem else '未知游戏'
         
         app_id = item.get('data-ds-appid', '')
+        bundle_id = item.get('data-ds-bundleid', '')
+        
+        if bundle_id and not app_id:
+            logger.debug(f"Skipping bundle without app_id: {title} (bundle_id: {bundle_id})")
+            return None
+        
+        if ',' in app_id:
+            logger.debug(f"Skipping item with multiple app_ids: {title} (app_ids: {app_id})")
+            return None
         
         url = item.get('href', f'{self.BASE_URL}/app/{app_id}') if app_id else self.BASE_URL
         
         release_elem = item.select_one('.search_released')
         release_date = self._clean_text(release_elem.text) if release_elem else ''
         
-        price_elem = item.select_one('.search_price')
-        price = self._clean_text(price_elem.text) if price_elem else '免费'
+        price = self._extract_price(item)
         
-        if not price or '免费' in price:
+        if not price or '免费' in price or 'Free' in price:
             price = '免费'
         
         image_elem = item.select_one('.search_capsule img')
@@ -179,6 +187,7 @@ class SteamCrawler(BaseCrawler):
         return {
             'title': title,
             'app_id': app_id,
+            'bundle_id': bundle_id,
             'url': url,
             'release_date': release_date,
             'price': price,
@@ -190,6 +199,56 @@ class SteamCrawler(BaseCrawler):
             'inferred_genres': len(genre_elems) == 0 and len(genres) > 0,
             'crawled_at': datetime.now().isoformat()
         }
+    
+    def _extract_price(self, item) -> str:
+        final_price_elem = item.select_one('.discount_final_price')
+        if final_price_elem:
+            final_price = self._clean_text(final_price_elem.text)
+            if final_price and self._is_valid_price(final_price):
+                return final_price
+        
+        original_price_elem = item.select_one('.discount_original_price')
+        if original_price_elem:
+            original_price = self._clean_text(original_price_elem.text)
+            if original_price and self._is_valid_price(original_price):
+                return original_price
+        
+        price_elem = item.select_one('.search_price')
+        if price_elem:
+            price_text = self._clean_text(price_elem.text)
+            
+            if not price_text:
+                return '免费'
+            
+            if '免费' in price_text or 'Free' in price_text:
+                return '免费'
+            
+            prices = re.findall(r'[¥$€£]?\s*\d+(?:[.,]\d+)?', price_text)
+            if prices:
+                valid_prices = [p for p in prices if self._is_valid_price(p)]
+                if valid_prices:
+                    return valid_prices[-1] if len(valid_prices) > 1 else valid_prices[0]
+            
+            if price_text:
+                return price_text
+        
+        return '免费'
+    
+    def _is_valid_price(self, price_text: str) -> bool:
+        if not price_text:
+            return False
+        
+        price_lower = price_text.lower()
+        
+        bundle_keywords = ['bundle', 'pack', 'edition', '包含', '个游戏', 'games', 'dlc', '原声带', 'soundtrack']
+        for keyword in bundle_keywords:
+            if keyword in price_lower:
+                return False
+        
+        has_currency = bool(re.search(r'[¥$€£]', price_text))
+        has_number = bool(re.search(r'\d', price_text))
+        
+        return has_currency and has_number
     
     def _get_sample_games(self) -> List[Dict[str, Any]]:
         return [
