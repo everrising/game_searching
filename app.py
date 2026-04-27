@@ -109,22 +109,31 @@ def _generate_description_cache_key(game: Dict[str, Any], user_input: str = "") 
     key_content = f"{title}|{app_id}|{genres}|{user_input}"
     return hashlib.md5(key_content.encode('utf-8')).hexdigest()
 
-def _generate_single_description(game: Dict[str, Any], user_input: str) -> Tuple[Dict[str, Any], str]:
+def _generate_single_description(game: Dict[str, Any], user_input: str) -> Tuple[Dict[str, Any], str, Dict[str, Any]]:
     cache_key = _generate_description_cache_key(game, user_input)
     
     cached = description_cache.get(cache_key)
     if cached:
         logger.debug(f"Using cached description for: {game.get('title')}")
-        return (game, cached)
+        if isinstance(cached, tuple) and len(cached) == 2:
+            markdown_desc, structured = cached
+            return (game, markdown_desc, structured)
+        return (game, cached, {})
     
     try:
-        description = llm_generator.generate_description(game, user_input)
-        description_cache.set(cache_key, description)
-        return (game, description)
+        structured = llm_generator.generate_structured_description(game, user_input)
+        markdown_desc = llm_generator.structured_to_markdown(structured)
+        description_cache.set(cache_key, (markdown_desc, structured))
+        return (game, markdown_desc, structured)
     except Exception as e:
-        logger.error(f"Error generating description for {game.get('title')}: {e}")
-        fallback = f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
-        return (game, fallback)
+        logger.error(f"Error generating structured description for {game.get('title')}: {e}")
+        try:
+            description = llm_generator.generate_description(game, user_input)
+            return (game, description, {})
+        except Exception as e2:
+            logger.error(f"Error generating fallback description for {game.get('title')}: {e2}")
+            fallback = f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+            return (game, fallback, {})
 
 def _generate_descriptions_parallel(games: List[Dict[str, Any]], user_input: str, max_workers: int = 3) -> List[Dict[str, Any]]:
     if not games:
@@ -140,17 +149,19 @@ def _generate_descriptions_parallel(games: List[Dict[str, Any]], user_input: str
         
         for future in as_completed(future_to_game):
             try:
-                game, description = future.result()
+                game, description, structured = future.result()
                 results.append({
                     'game': game,
-                    'description': description
+                    'description': description,
+                    'structured': structured
                 })
             except Exception as e:
                 game = future_to_game[future]
                 logger.error(f"Error in parallel description generation for {game.get('title')}: {e}")
                 results.append({
                     'game': game,
-                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}",
+                    'structured': {}
                 })
     
     original_order = {game['title']: i for i, game in enumerate(games)}
