@@ -680,7 +680,12 @@
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" id="graph-tab" data-bs-toggle="tab" data-bs-target="#graph" type="button" role="tab" aria-controls="graph" aria-selected="false">
-                            <i class="bi bi-diagram-3"></i> 游戏关系云图
+                            <i class="bi bi-diagram-3"></i> 近期游戏云图
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="classic-graph-tab" data-bs-toggle="tab" data-bs-target="#classic-graph" type="button" role="tab" aria-controls="classic-graph" aria-selected="false">
+                            <i class="bi bi-trophy-fill"></i> 经典游戏云图
                         </button>
                     </li>
                 </ul>
@@ -737,8 +742,55 @@
                                     <div class="spinner-border" style="color: #667eea;" role="status">
                                         <span class="visually-hidden">Loading...</span>
                                     </div>
-                                    <p class="mt-3 text-muted">正在加载游戏关系云图...</p>
+                                    <p class="mt-3 text-muted">正在加载近期游戏关系云图...</p>
                                     <p class="text-muted small">（请先在"游戏推荐"标签页获取一些游戏数据）</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="tab-pane fade" id="classic-graph" role="tabpanel" aria-labelledby="classic-graph-tab">
+                        <div class="graph-section" id="classicGraphSection" style="display: block;">
+                            <div class="graph-toolbar">
+                                <div class="graph-stats">
+                                    <div class="graph-stat-item">
+                                        <i class="bi bi-trophy"></i>
+                                        <span>经典游戏数: <span class="graph-stat-value" id="classicGameCount">0</span></span>
+                                    </div>
+                                    <div class="graph-stat-item">
+                                        <i class="bi bi-tags"></i>
+                                        <span>类型数: <span class="graph-stat-value" id="classicGenreCount">0</span></span>
+                                    </div>
+                                    <div class="graph-stat-item">
+                                        <i class="bi bi-link-45deg"></i>
+                                        <span>关系数: <span class="graph-stat-value" id="classicEdgeCount">0</span></span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <button class="btn btn-outline-primary btn-sm" id="refreshClassicGraphBtn">
+                                        <i class="bi bi-arrow-repeat"></i> 刷新经典游戏
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div class="graph-legend">
+                                <div class="legend-item">
+                                    <span class="legend-dot game"></span>
+                                    <span>经典游戏节点</span>
+                                </div>
+                                <div class="legend-item">
+                                    <span class="legend-dot genre"></span>
+                                    <span>类型节点</span>
+                                </div>
+                            </div>
+                            
+                            <div class="graph-container" id="classicGraphContainer">
+                                <div class="graph-loading" id="classicGraphLoading">
+                                    <div class="spinner-border" style="color: #667eea;" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-3 text-muted">正在加载经典游戏关系云图...</p>
+                                    <p class="text-muted small">（点击"刷新经典游戏"加载数据）</p>
                                 </div>
                             </div>
                         </div>
@@ -866,12 +918,80 @@
             `;
         }
         
+        function renderGameCard(item, index, isClassic = false) {
+            const game = item.game;
+            const description = item.description;
+            const matchScore = game.match_score || 0;
+            const gameId = isClassic ? 'classic_game_' + index : 'game_' + index;
+            
+            gamesCache[gameId] = game;
+            
+            const imageUrl = game.capsule_image || game.image_url || '';
+            const sourceBadge = isClassic ? 
+                `<span class="game-badge" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">IGN经典</span>` :
+                `<span class="game-badge">${game.source}</span>`;
+            
+            const scoreBadge = game.score || game.ign_score ? 
+                `<span class="game-badge" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">IGN: ${game.score || game.ign_score}</span>` : '';
+            
+            let html = `
+                <div class="game-card game-card-with-cover">
+                    ${imageUrl ? `
+                        <div class="game-cover-container">
+                            <img class="game-cover-image" src="${imageUrl}" alt="${game.title.replace(/"/g, '&quot;')}" 
+                                 onerror="handleImageError(this)">
+                        </div>
+                    ` : ''}
+                    
+                    <div class="game-header">
+                        <h3 class="game-title">
+                            #${index + 1} 
+                            <span class="game-title-link" data-game-id="${gameId}">
+                                ${game.title}
+                            </span>
+                        </h3>
+                        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                            ${isClassic ? scoreBadge : `<span class="game-badge">AI评分: ${matchScore.toFixed(1)}</span>`}
+                            ${sourceBadge}
+                        </div>
+                    </div>
+                    
+                    <div class="game-meta">
+                        ${game.release_date ? `<span class="meta-item"><i class="bi bi-calendar"></i> ${game.release_date}</span>` : ''}
+                        ${game.price && game.price !== 'N/A' ? `<span class="meta-item"><i class="bi bi-tag"></i> ${game.price}</span>` : ''}
+                        ${game.review ? `<span class="meta-item"><i class="bi bi-hand-thumbs-up"></i> ${game.review}</span>` : ''}
+                    </div>
+                    
+                    ${game.genres && game.genres.length > 0 ? `
+                        <div class="game-genres">
+                            ${game.genres.map(g => `<span class="genre-badge">${g}</span>`).join('')}
+                        </div>
+                    ` : ''}
+                    
+                    <div class="game-description">
+                        ${formatDescription(description)}
+                    </div>
+                    
+                    ${game.url ? `
+                        <div class="mt-3">
+                            <a href="${game.url}" target="_blank" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-box-arrow-up-right"></i> 查看详情
+                            </a>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+            return html;
+        }
+        
         function displayResults(data) {
             const recommendations = data.recommendations || [];
+            const classicRecommendations = data.classic_recommendations || [];
             const sourceStats = data.source_stats || { steam: 0, ign: 0 };
             const totalAnalyzed = data.total_games_analyzed || 0;
+            const totalClassic = data.total_classic_games || 0;
             
-            if (recommendations.length === 0) {
+            if (recommendations.length === 0 && classicRecommendations.length === 0) {
                 resultsContent.innerHTML = `
                     <div class="no-results">
                         <i class="bi bi-emoji-frown"></i>
@@ -891,82 +1011,55 @@
                         </div>
                         <div style="text-align: center;">
                             <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${sourceStats.ign}</span>
-                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">IGN游戏</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">近期IGN</span>
                         </div>
                         <div style="text-align: center;">
                             <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${totalAnalyzed}</span>
-                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">共分析</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">近期分析</span>
                         </div>
                         <div style="text-align: center;">
-                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${recommendations.length}</span>
-                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">推荐结果</span>
+                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${totalClassic}</span>
+                            <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">经典游戏</span>
                         </div>
                     </div>
                 </div>
-                <p class="text-muted mb-4">
-                    <i class="bi bi-info-circle"></i> 推荐已按AI打分相关性从高到低排列（#1 最相关）
-                </p>
             `;
             
-            recommendations.forEach((item, index) => {
-                const game = item.game;
-                const description = item.description;
-                const matchScore = game.match_score || 0;
-                const gameId = 'game_' + index;
-                
-                gamesCache[gameId] = game;
-                
-                const imageUrl = game.capsule_image || game.image_url || '';
-                
+            if (recommendations.length > 0) {
                 html += `
-                    <div class="game-card game-card-with-cover">
-                        ${imageUrl ? `
-                            <div class="game-cover-container">
-                                <img class="game-cover-image" src="${imageUrl}" alt="${game.title.replace(/"/g, '&quot;')}" 
-                                     onerror="handleImageError(this)">
-                            </div>
-                        ` : ''}
-                        
-                        <div class="game-header">
-                            <h3 class="game-title">
-                                #${index + 1} 
-                                <span class="game-title-link" data-game-id="${gameId}">
-                                    ${game.title}
-                                </span>
-                            </h3>
-                            <div style="display: flex; gap: 10px; align-items: center;">
-                                <span class="game-badge">AI评分: ${matchScore.toFixed(1)}</span>
-                                <span class="game-badge">${game.source}</span>
-                            </div>
-                        </div>
-                        
-                        <div class="game-meta">
-                            ${game.release_date ? `<span class="meta-item"><i class="bi bi-calendar"></i> ${game.release_date}</span>` : ''}
-                            ${game.price && game.price !== 'N/A' ? `<span class="meta-item"><i class="bi bi-tag"></i> ${game.price}</span>` : ''}
-                            ${game.review ? `<span class="meta-item"><i class="bi bi-hand-thumbs-up"></i> ${game.review}</span>` : ''}
-                            ${game.score ? `<span class="meta-item"><i class="bi bi-star"></i> ${game.score}</span>` : ''}
-                        </div>
-                        
-                        ${game.genres && game.genres.length > 0 ? `
-                            <div class="game-genres">
-                                ${game.genres.map(g => `<span class="genre-badge">${g}</span>`).join('')}
-                            </div>
-                        ` : ''}
-                        
-                        <div class="game-description">
-                            ${formatDescription(description)}
-                        </div>
-                        
-                        ${game.url ? `
-                            <div class="mt-3">
-                                <a href="${game.url}" target="_blank" class="btn btn-outline-primary btn-sm">
-                                    <i class="bi bi-box-arrow-up-right"></i> 查看详情
-                                </a>
-                            </div>
-                        ` : ''}
-                    </div>
+                    <div class="mb-4">
+                        <h4 style="color: #667eea; font-weight: 700; margin-bottom: 15px;">
+                            <i class="bi bi-star-fill"></i> 近期游戏推荐
+                        </h4>
+                        <p class="text-muted mb-4">
+                            <i class="bi bi-info-circle"></i> 推荐已按AI打分相关性从高到低排列（#1 最相关）
+                        </p>
                 `;
-            });
+                
+                recommendations.forEach((item, index) => {
+                    html += renderGameCard(item, index, false);
+                });
+                
+                html += `</div>`;
+            }
+            
+            if (classicRecommendations.length > 0) {
+                html += `
+                    <div class="mt-5">
+                        <h4 style="color: #f5576c; font-weight: 700; margin-bottom: 15px; border-top: 3px dashed #f093fb; padding-top: 20px;">
+                            <i class="bi bi-trophy-fill"></i> IGN高分经典推荐
+                        </h4>
+                        <p class="text-muted mb-4">
+                            <i class="bi bi-info-circle"></i> 以下是该类型下 IGN 评分最高的 10 款经典游戏
+                        </p>
+                `;
+                
+                classicRecommendations.forEach((item, index) => {
+                    html += renderGameCard(item, index, true);
+                });
+                
+                html += `</div>`;
+            }
             
             resultsContent.innerHTML = html;
         }
@@ -1692,6 +1785,473 @@
             });
         }
         
+        let classicGraphChart = null;
+        let currentClassicGraphData = null;
+        
+        function initClassicGraphChart() {
+            const container = document.getElementById('classicGraphContainer');
+            if (!container) return;
+            
+            classicGraphChart = echarts.init(container);
+            
+            window.addEventListener('resize', function() {
+                if (classicGraphChart) {
+                    classicGraphChart.resize();
+                }
+            });
+            
+            classicGraphChart.on('click', function(params) {
+                if (params.dataType === 'node') {
+                    const nodeData = params.data;
+                    if (nodeData.type === 'game') {
+                        highlightClassicRelatedNodes(nodeData.id);
+                    } else if (nodeData.type === 'genre') {
+                        highlightClassicRelatedNodes(nodeData.id);
+                    }
+                }
+            });
+        }
+        
+        function highlightClassicRelatedNodes(nodeId) {
+            if (!classicGraphChart || !currentClassicGraphData) return;
+            
+            const nodes = currentClassicGraphData.nodes || [];
+            const edges = currentClassicGraphData.edges || [];
+            
+            const relatedNodeIds = new Set([nodeId]);
+            
+            edges.forEach(edge => {
+                if (edge.source === nodeId) {
+                    relatedNodeIds.add(edge.target);
+                }
+                if (edge.target === nodeId) {
+                    relatedNodeIds.add(edge.source);
+                }
+            });
+            
+            const categories = [
+                { name: '高亮节点' },
+                { name: '普通节点' }
+            ];
+            
+            const updatedNodes = nodes.map(node => ({
+                ...node,
+                category: relatedNodeIds.has(node.id) ? 0 : 1,
+                itemStyle: {
+                    opacity: relatedNodeIds.has(node.id) ? 1 : 0.3
+                }
+            }));
+            
+            const updatedEdges = edges.map(edge => ({
+                ...edge,
+                lineStyle: {
+                    opacity: (relatedNodeIds.has(edge.source) && relatedNodeIds.has(edge.target)) ? 1 : 0.1
+                }
+            }));
+            
+            classicGraphChart.setOption({
+                categories: categories,
+                series: [{
+                    data: updatedNodes,
+                    links: updatedEdges
+                }]
+            });
+        }
+        
+        function loadClassicGraphData() {
+            const graphLoading = document.getElementById('classicGraphLoading');
+            const gameCountEl = document.getElementById('classicGameCount');
+            const genreCountEl = document.getElementById('classicGenreCount');
+            const edgeCountEl = document.getElementById('classicEdgeCount');
+            
+            if (graphLoading) {
+                graphLoading.style.display = 'block';
+            }
+            
+            fetch('/api/graph/classic')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success && data.data) {
+                        currentClassicGraphData = data.data;
+                        renderClassicGraph(data.data);
+                        
+                        const stats = data.data.stats || {};
+                        if (gameCountEl) gameCountEl.textContent = stats.game_count || 0;
+                        if (genreCountEl) genreCountEl.textContent = stats.genre_count || 0;
+                        if (edgeCountEl) edgeCountEl.textContent = stats.total_edges || 0;
+                    } else {
+                        showEmptyClassicGraph();
+                    }
+                })
+                .catch(error => {
+                    console.error('Error loading classic graph:', error);
+                    showEmptyClassicGraph();
+                })
+                .finally(() => {
+                    if (graphLoading) {
+                        graphLoading.style.display = 'none';
+                    }
+                });
+        }
+        
+        function showEmptyClassicGraph() {
+            const container = document.getElementById('classicGraphContainer');
+            if (!container) return;
+            
+            if (!classicGraphChart) {
+                classicGraphChart = echarts.init(container);
+            }
+            
+            classicGraphChart.setOption({
+                title: {
+                    text: '暂无经典游戏数据',
+                    subtext: '点击"刷新经典游戏"按钮加载数据',
+                    left: 'center',
+                    top: 'center',
+                    textStyle: {
+                        color: '#999',
+                        fontSize: 18
+                    },
+                    subtextStyle: {
+                        color: '#aaa',
+                        fontSize: 14
+                    }
+                },
+                graphic: [{
+                    type: 'text',
+                    left: 'center',
+                    top: '45%',
+                    style: {
+                        text: '🏆',
+                        fontSize: 60
+                    }
+                }]
+            });
+        }
+        
+        function renderClassicGraph(graphData) {
+            const container = document.getElementById('classicGraphContainer');
+            if (!container) return;
+            
+            if (!classicGraphChart) {
+                initClassicGraphChart();
+            }
+            
+            const nodes = graphData.nodes || [];
+            const edges = graphData.edges || [];
+            
+            console.log('Classic Graph data received:', { nodes: nodes.length, edges: edges.length });
+            
+            if (nodes.length === 0) {
+                showEmptyClassicGraph();
+                return;
+            }
+            
+            const gameNodes = [];
+            const genreNodes = [];
+            
+            nodes.forEach(node => {
+                if (node.type === 'game') {
+                    gameNodes.push({
+                        id: node.id,
+                        name: node.label || node.title || node.name || 'Unknown',
+                        symbolSize: node.size || 20,
+                        itemStyle: {
+                            color: '#f5576c',
+                            borderColor: '#fff',
+                            borderWidth: 2,
+                            shadowBlur: 5,
+                            shadowColor: 'rgba(0, 0, 0, 0.3)'
+                        },
+                        label: {
+                            show: false,
+                            position: 'bottom',
+                            fontSize: 10,
+                            color: '#333'
+                        },
+                        emphasis: {
+                            label: {
+                                show: true,
+                                fontSize: 12,
+                                fontWeight: 'bold'
+                            }
+                        },
+                        category: 1,
+                        type: 'game',
+                        title: node.title,
+                        label_text: node.label,
+                        image_url: node.image_url,
+                        capsule_image: node.capsule_image,
+                        source: node.source,
+                        release_date: node.release_date,
+                        price: node.price,
+                        review: node.review,
+                        score: node.score,
+                        app_id: node.app_id,
+                        url: node.url,
+                        match_score: node.match_score,
+                        genres: node.genres,
+                        description: node.description
+                    });
+                } else {
+                    genreNodes.push({
+                        id: node.id,
+                        name: node.label || node.name || 'Unknown',
+                        symbolSize: node.size || 50,
+                        itemStyle: {
+                            color: '#f093fb',
+                            borderColor: '#fff',
+                            borderWidth: 3,
+                            shadowBlur: 10,
+                            shadowColor: 'rgba(0, 0, 0, 0.3)'
+                        },
+                        label: {
+                            show: true,
+                            fontSize: 12,
+                            fontWeight: 'bold',
+                            color: '#333'
+                        },
+                        emphasis: {
+                            label: {
+                                show: true,
+                                fontSize: 14,
+                                fontWeight: 'bold'
+                            }
+                        },
+                        category: 0,
+                        type: 'genre',
+                        label_text: node.label,
+                        game_count: node.game_count || 0
+                    });
+                }
+            });
+            
+            const allNodes = [...genreNodes, ...gameNodes];
+            
+            const nodeIdMap = {};
+            allNodes.forEach(node => {
+                nodeIdMap[node.id] = node;
+            });
+            
+            const links = [];
+            edges.forEach(edge => {
+                const sourceId = edge.source;
+                const targetId = edge.target;
+                
+                if (nodeIdMap[sourceId] && nodeIdMap[targetId]) {
+                    links.push({
+                        source: sourceId,
+                        target: targetId,
+                        value: edge.weight || 1,
+                        lineStyle: {
+                            color: 'rgba(245, 87, 108, 0.5)',
+                            width: 2,
+                            curveness: 0.15,
+                            opacity: 0.7
+                        },
+                        emphasis: {
+                            lineStyle: {
+                                width: 5,
+                                opacity: 1,
+                                color: 'rgba(245, 87, 108, 0.9)'
+                            }
+                        }
+                    });
+                }
+            });
+            
+            const categories = [
+                { 
+                    name: '游戏类型',
+                    itemStyle: {
+                        color: '#f093fb'
+                    }
+                },
+                { 
+                    name: '经典游戏',
+                    itemStyle: {
+                        color: '#f5576c'
+                    }
+                }
+            ];
+            
+            const option = {
+                title: {
+                    text: 'IGN高分经典游戏云图',
+                    subtext: '点击节点高亮显示相关联的游戏和类型 | 滚轮缩放 | 拖拽移动',
+                    left: 'center',
+                    textStyle: {
+                        color: '#333',
+                        fontSize: 18,
+                        fontWeight: 'bold'
+                    },
+                    subtextStyle: {
+                        color: '#666',
+                        fontSize: 12
+                    }
+                },
+                tooltip: {
+                    trigger: 'item',
+                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+                    borderColor: 'rgba(245, 87, 108, 0.3)',
+                    borderWidth: 1,
+                    padding: [10, 15],
+                    textStyle: {
+                        color: '#333'
+                    },
+                    formatter: function(params) {
+                        if (params.dataType === 'edge') {
+                            return '关系连接';
+                        }
+                        
+                        const data = params.data;
+                        let html = `<div style="min-width: 200px;">`;
+                        
+                        if (data.type === 'game') {
+                            html += `<div style="font-size: 14px; font-weight: bold; color: #333; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+                                <span style="color: #f5576c;">●</span> ${data.title || data.label_text || data.name}
+                            </div>`;
+                            if (data.source) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-box"></i> 来源: ${data.source}
+                                </div>`;
+                            }
+                            if (data.release_date) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-calendar"></i> 发行日期: ${data.release_date}
+                                </div>`;
+                            }
+                            if (data.price && data.price !== 'N/A') {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-tag"></i> 价格: ${data.price}
+                                </div>`;
+                            }
+                            if (data.score) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-star"></i> IGN评分: ${data.score}
+                                </div>`;
+                            }
+                            if (data.genres && data.genres.length > 0) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 8px 0 4px 0;">
+                                    <i class="bi bi-tags"></i> 类型: 
+                                </div>`;
+                                html += `<div style="margin-top: 4px;">`;
+                                data.genres.forEach(g => {
+                                    html += `<span style="display: inline-block; padding: 2px 8px; margin: 2px; background: #ffe6ea; border-radius: 10px; font-size: 11px; color: #f5576c;">${g}</span>`;
+                                });
+                                html += `</div>`;
+                            }
+                        } else {
+                            html += `<div style="font-size: 14px; font-weight: bold; color: #333; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+                                <span style="color: #f093fb;">■</span> ${data.label_text || data.name}
+                            </div>`;
+                            const gameCount = data.game_count || 0;
+                            html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                <i class="bi bi-trophy"></i> 包含 ${gameCount} 款经典游戏
+                            </div>`;
+                        }
+                        
+                        html += `</div>`;
+                        return html;
+                    }
+                },
+                legend: {
+                    show: true,
+                    data: ['游戏类型', '经典游戏'],
+                    top: 50,
+                    textStyle: {
+                        color: '#555',
+                        fontSize: 12
+                    },
+                    selectedMode: true
+                },
+                animationDuration: 1500,
+                animationEasingUpdate: 'quinticInOut',
+                series: [{
+                    type: 'graph',
+                    layout: 'force',
+                    roam: true,
+                    draggable: true,
+                    categories: categories,
+                    data: allNodes,
+                    links: links,
+                    focusNodeAdjacency: true,
+                    force: {
+                        repulsion: 350,
+                        gravity: 0.15,
+                        edgeLength: [100, 200],
+                        layoutAnimation: true
+                    },
+                    label: {
+                        show: false,
+                        position: 'bottom',
+                        fontSize: 10,
+                        color: '#333'
+                    },
+                    lineStyle: {
+                        color: 'rgba(245, 87, 108, 0.5)',
+                        width: 2,
+                        curveness: 0.15,
+                        opacity: 0.7
+                    },
+                    emphasis: {
+                        focus: 'adjacency',
+                        lineStyle: {
+                            width: 5,
+                            opacity: 1
+                        },
+                        label: {
+                            show: true
+                        }
+                    },
+                    select: {
+                        label: {
+                            show: true
+                        }
+                    },
+                    itemStyle: {
+                        borderColor: '#fff',
+                        borderWidth: 2,
+                        shadowBlur: 5,
+                        shadowColor: 'rgba(0, 0, 0, 0.3)'
+                    }
+                }]
+            };
+            
+            classicGraphChart.setOption(option, true);
+            console.log('Classic Graph rendered successfully');
+        }
+        
+        function refreshClassicGraph() {
+            const refreshBtn = document.getElementById('refreshClassicGraphBtn');
+            if (refreshBtn) {
+                refreshBtn.disabled = true;
+                refreshBtn.innerHTML = '<i class="bi bi-arrow-repeat"></i> 刷新中...';
+            }
+            
+            fetch('/api/graph/classic/refresh', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    loadClassicGraphData();
+                }
+            })
+            .catch(error => {
+                console.error('Error refreshing classic graph:', error);
+            })
+            .finally(() => {
+                if (refreshBtn) {
+                    refreshBtn.disabled = false;
+                    refreshBtn.innerHTML = '<i class="bi bi-arrow-repeat"></i> 刷新经典游戏';
+                }
+            });
+        }
+        
         document.addEventListener('DOMContentLoaded', function() {
             const graphTab = document.getElementById('graph-tab');
             if (graphTab) {
@@ -1703,9 +2263,24 @@
                 });
             }
             
+            const classicGraphTab = document.getElementById('classic-graph-tab');
+            if (classicGraphTab) {
+                classicGraphTab.addEventListener('shown.bs.tab', function(e) {
+                    if (!classicGraphChart) {
+                        initClassicGraphChart();
+                    }
+                    loadClassicGraphData();
+                });
+            }
+            
             const refreshGraphBtn = document.getElementById('refreshGraphBtn');
             if (refreshGraphBtn) {
                 refreshGraphBtn.addEventListener('click', refreshGraph);
+            }
+            
+            const refreshClassicGraphBtn = document.getElementById('refreshClassicGraphBtn');
+            if (refreshClassicGraphBtn) {
+                refreshClassicGraphBtn.addEventListener('click', refreshClassicGraph);
             }
             
             performSearch = (function(originalPerformSearch) {

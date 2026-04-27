@@ -3,7 +3,7 @@ from crawlers.steam_crawler import SteamCrawler
 from crawlers.ign_crawler import IgnCrawler
 from crawlers.game_detail_crawler import GameDetailCrawler
 from llm.generator import GameDescriptionGenerator
-from graph_builder import game_graph
+from graph_builder import game_graph, classic_game_graph
 import settings
 from utils.security import setup_secure_logging
 import logging
@@ -82,6 +82,19 @@ class GameCache:
         }
 
 game_cache = GameCache(ttl_seconds=300)
+
+def fetch_classic_games(search_keywords: List[str] = None, preferred_genres: List[str] = None, count: int = 10) -> List[Dict[str, Any]]:
+    search_keywords = search_keywords or []
+    preferred_genres = preferred_genres or []
+    
+    all_terms = search_keywords + preferred_genres
+    
+    classic_games = ign_crawler.get_top_classic_games(genres=all_terms, count=count)
+    
+    classic_game_graph.add_games(classic_games)
+    logger.info(f"Added {len(classic_games)} classic games to classic game graph")
+    
+    return classic_games
 
 def fetch_games_from_sources(search_keywords: List[str] = None, preferred_genres: List[str] = None) -> Dict[str, Any]:
     search_keywords = search_keywords or []
@@ -370,7 +383,9 @@ def recommend_games():
         recent_games = games_data.get('games', [])
         source_counts = games_data.get('source_counts', {})
         
-        if not recent_games:
+        classic_games = fetch_classic_games(search_keywords, preferred_genres, count=10)
+        
+        if not recent_games and not classic_games:
             return jsonify({
                 'success': True,
                 'count': 0,
@@ -380,7 +395,7 @@ def recommend_games():
         
         recommended_games = filter_and_rank_games(recent_games, search_keywords, preferred_genres)
         
-        if not recommended_games:
+        if not recommended_games and not classic_games:
             return jsonify({
                 'success': True,
                 'count': 0,
@@ -388,7 +403,7 @@ def recommend_games():
                 'message': '未找到匹配的游戏，请尝试其他关键词'
             })
         
-        logger.info(f"Selected top {min(len(recommended_games), settings.MAX_RECOMMENDATIONS)} games for recommendation")
+        logger.info(f"Selected top {min(len(recommended_games), settings.MAX_RECOMMENDATIONS)} recent games for recommendation")
         
         for i, game in enumerate(recommended_games[:settings.MAX_RECOMMENDATIONS]):
             logger.info(f"  #{i+1}: {game.get('title')} (score: {game.get('match_score', 0)}, genres: {game.get('genres', [])})")
@@ -408,16 +423,33 @@ def recommend_games():
                     'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
                 })
         
+        classic_descriptions = []
+        for game in classic_games[:10]:
+            try:
+                description = llm_generator.generate_description(game, user_input)
+                classic_descriptions.append({
+                    'game': game,
+                    'description': description
+                })
+            except Exception as e:
+                logger.error(f"Error generating description for classic {game.get('title')}: {e}")
+                classic_descriptions.append({
+                    'game': game,
+                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+                })
+        
         return jsonify({
             'success': True,
             'count': len(generated_descriptions),
             'recommendations': generated_descriptions,
+            'classic_recommendations': classic_descriptions,
             'search_criteria': {
                 'keywords': search_keywords,
                 'expanded_keywords': expand_keywords(search_keywords),
                 'genres': preferred_genres
             },
             'total_games_analyzed': len(recent_games),
+            'total_classic_games': len(classic_games),
             'source_stats': {
                 'steam': source_counts.get('steam', 0),
                 'ign': source_counts.get('ign', 0)
@@ -639,6 +671,122 @@ def refresh_graph():
         })
     except Exception as e:
         logger.error(f"Error refreshing graph: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/classic', methods=['GET'])
+def get_classic_game_graph():
+    try:
+        graph_data = classic_game_graph.get_graph_data()
+        
+        return jsonify({
+            'success': True,
+            'data': graph_data
+        })
+    except Exception as e:
+        logger.error(f"Error fetching classic game graph: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/classic/games', methods=['GET'])
+def get_all_classic_graph_games():
+    try:
+        games = classic_game_graph.get_all_games()
+        
+        return jsonify({
+            'success': True,
+            'count': len(games),
+            'games': games
+        })
+    except Exception as e:
+        logger.error(f"Error fetching classic graph games: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/classic/genres', methods=['GET'])
+def get_classic_graph_genres():
+    try:
+        genres = classic_game_graph.get_all_genres()
+        distribution = classic_game_graph.get_genre_distribution()
+        
+        return jsonify({
+            'success': True,
+            'count': len(genres),
+            'genres': genres,
+            'distribution': distribution
+        })
+    except Exception as e:
+        logger.error(f"Error fetching classic graph genres: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/classic/genre/<genre>', methods=['GET'])
+def get_classic_games_by_genre(genre):
+    try:
+        games = classic_game_graph.get_games_by_genre(genre)
+        
+        return jsonify({
+            'success': True,
+            'genre': genre,
+            'count': len(games),
+            'games': games
+        })
+    except Exception as e:
+        logger.error(f"Error fetching classic games by genre: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/classic/refresh', methods=['POST'])
+def refresh_classic_graph():
+    try:
+        logger.info("Refreshing classic game graph...")
+        
+        games = []
+        
+        all_genres = [
+            '动作', '冒险', '角色扮演', '开放世界', '恐怖', 
+            '策略', '射击', '休闲', '模拟', '多人'
+        ]
+        
+        for genre in all_genres:
+            try:
+                genre_games = ign_crawler.get_top_classic_games(genres=[genre], count=10)
+                if genre_games:
+                    games.extend(genre_games)
+                    logger.info(f"Fetched {len(genre_games)} classic games for genre: {genre}")
+            except Exception as e:
+                logger.warning(f"Error fetching classic games for genre '{genre}': {e}")
+                continue
+        
+        seen_titles = set()
+        unique_games = []
+        for game in games:
+            title = game.get('title', '')
+            if title and title not in seen_titles:
+                seen_titles.add(title)
+                unique_games.append(game)
+        
+        added_count = classic_game_graph.add_games(unique_games)
+        
+        graph_data = classic_game_graph.get_graph_data()
+        
+        return jsonify({
+            'success': True,
+            'message': f'Successfully refreshed classic graph. Added {added_count} unique games (from {len(games)} total fetched).',
+            'stats': graph_data.get('stats', {})
+        })
+    except Exception as e:
+        logger.error(f"Error refreshing classic graph: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
             'error': str(e)

@@ -822,3 +822,4 @@ class GameGraphBuilder:
 
 
 game_graph = GameGraphBuilder()
+classic_game_graph = GameGraphBuilder()
