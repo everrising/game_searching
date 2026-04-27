@@ -41,6 +41,9 @@ class GameDetailCrawler(BaseCrawler):
     def __init__(self, timeout: int = 15):
         super().__init__(timeout=timeout)
     
+    def get_recent_games(self, count: int = 20) -> List[Dict[str, Any]]:
+        raise NotImplementedError("GameDetailCrawler is for fetching game details, not for crawling game lists. Use SteamCrawler or IgnCrawler instead.")
+    
     def get_game_details(self, game: Dict[str, Any]) -> Dict[str, Any]:
         details = {
             'title': game.get('title', ''),
