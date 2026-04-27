@@ -130,6 +130,17 @@ class SteamCrawler(BaseCrawler):
         
         return list(inferred)
     
+    def _get_steam_image_url(self, app_id: str, image_type: str = 'header') -> str:
+        if not app_id:
+            return ''
+        
+        image_urls = {
+            'header': f'https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/header.jpg',
+            'capsule': f'https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/capsule_616x353.jpg',
+            'capsule_small': f'https://cdn.akamai.steamstatic.com/steam/apps/{app_id}/capsule_184x69.jpg',
+        }
+        return image_urls.get(image_type, image_urls['header'])
+    
     def _parse_game_item(self, item) -> Dict[str, Any]:
         title_elem = item.select_one('.title')
         title = self._clean_text(title_elem.text) if title_elem else '未知游戏'
@@ -157,6 +168,13 @@ class SteamCrawler(BaseCrawler):
         
         image_elem = item.select_one('.search_capsule img')
         image_url = image_elem.get('src', '') if image_elem else ''
+        
+        if not image_url and app_id:
+            image_url = self._get_steam_image_url(app_id, 'header')
+        
+        capsule_image = ''
+        if app_id:
+            capsule_image = self._get_steam_image_url(app_id, 'capsule')
         
         genres = []
         genre_elems = item.select('.search_tag')
@@ -192,6 +210,7 @@ class SteamCrawler(BaseCrawler):
             'release_date': release_date,
             'price': price,
             'image_url': image_url,
+            'capsule_image': capsule_image,
             'genres': genres,
             'description': description,
             'review': review,
@@ -258,7 +277,8 @@ class SteamCrawler(BaseCrawler):
                 'url': 'https://store.steampowered.com/app/1245620/Elden_Ring/',
                 'release_date': '2022年2月25日',
                 'price': '¥298',
-                'image_url': '',
+                'image_url': 'https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg',
+                'capsule_image': 'https://cdn.akamai.steamstatic.com/steam/apps/1245620/capsule_616x353.jpg',
                 'genres': ['动作', '角色扮演', '开放世界'],
                 'description': '艾尔登法环是一款动作角色扮演游戏，由FromSoftware开发，万代南梦宫娱乐发行。',
                 'review': '特别好评',
@@ -272,7 +292,8 @@ class SteamCrawler(BaseCrawler):
                 'url': 'https://store.steampowered.com/app/1086940/Baldurs_Gate_3/',
                 'release_date': '2023年8月3日',
                 'price': '¥298',
-                'image_url': '',
+                'image_url': 'https://cdn.akamai.steamstatic.com/steam/apps/1086940/header.jpg',
+                'capsule_image': 'https://cdn.akamai.steamstatic.com/steam/apps/1086940/capsule_616x353.jpg',
                 'genres': ['角色扮演', '回合制', '奇幻'],
                 'description': '博德之门3是一款基于龙与地下城规则的角色扮演游戏。',
                 'review': '好评如潮',

@@ -3,6 +3,7 @@ from crawlers.steam_crawler import SteamCrawler
 from crawlers.ign_crawler import IgnCrawler
 from crawlers.game_detail_crawler import GameDetailCrawler
 from llm.generator import GameDescriptionGenerator
+from graph_builder import game_graph
 import settings
 from utils.security import setup_secure_logging
 import logging
@@ -148,6 +149,9 @@ def fetch_games_from_sources(search_keywords: List[str] = None, preferred_genres
             logger.warning(f"Error fetching extra games: {e}")
     
     games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
+    
+    game_graph.add_games(games)
+    logger.info(f"Added {len(games)} games to game graph")
     
     result = {
         'games': games,
@@ -477,6 +481,115 @@ def get_steam_game_detail(app_id):
         
     except Exception as e:
         logger.error(f"Error fetching Steam game details: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph', methods=['GET'])
+def get_game_graph():
+    try:
+        graph_data = game_graph.get_graph_data()
+        
+        return jsonify({
+            'success': True,
+            'data': graph_data
+        })
+    except Exception as e:
+        logger.error(f"Error fetching game graph: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/games', methods=['GET'])
+def get_all_graph_games():
+    try:
+        games = game_graph.get_all_games()
+        
+        return jsonify({
+            'success': True,
+            'count': len(games),
+            'games': games
+        })
+    except Exception as e:
+        logger.error(f"Error fetching graph games: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/genres', methods=['GET'])
+def get_graph_genres():
+    try:
+        genres = game_graph.get_all_genres()
+        distribution = game_graph.get_genre_distribution()
+        
+        return jsonify({
+            'success': True,
+            'count': len(genres),
+            'genres': genres,
+            'distribution': distribution
+        })
+    except Exception as e:
+        logger.error(f"Error fetching graph genres: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/genre/<genre>', methods=['GET'])
+def get_games_by_genre(genre):
+    try:
+        games = game_graph.get_games_by_genre(genre)
+        
+        return jsonify({
+            'success': True,
+            'genre': genre,
+            'count': len(games),
+            'games': games
+        })
+    except Exception as e:
+        logger.error(f"Error fetching games by genre: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/refresh', methods=['POST'])
+def refresh_graph():
+    try:
+        logger.info("Refreshing game graph with recent games...")
+        
+        games = []
+        
+        if settings.STEAM_ENABLED:
+            try:
+                steam_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+                games.extend(steam_games)
+                logger.info(f"Fetched {len(steam_games)} games from Steam for graph refresh")
+            except Exception as e:
+                logger.warning(f"Steam crawler error during refresh: {e}")
+        
+        if settings.IGN_ENABLED:
+            try:
+                ign_games = ign_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+                games.extend(ign_games)
+                logger.info(f"Fetched {len(ign_games)} games from IGN for graph refresh")
+            except Exception as e:
+                logger.warning(f"IGN crawler error during refresh: {e}")
+        
+        added_count = game_graph.add_games(games)
+        
+        graph_data = game_graph.get_graph_data()
+        
+        return jsonify({
+            'success': True,
+            'message': f'Successfully refreshed graph. Added {added_count} new games.',
+            'stats': graph_data.get('stats', {})
+        })
+    except Exception as e:
+        logger.error(f"Error refreshing graph: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
             'error': str(e)
