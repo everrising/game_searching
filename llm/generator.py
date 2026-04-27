@@ -1,7 +1,9 @@
 import os
 import logging
-from typing import Dict, Any, Optional
+import random
+from typing import Dict, Any, Optional, List
 from abc import ABC, abstractmethod
+import settings
 
 logger = logging.getLogger(__name__)
 
@@ -16,31 +18,208 @@ class MockLLMProvider(BaseLLMProvider):
         return self._generate_mock_response(prompt)
     
     def _generate_mock_response(self, prompt: str) -> str:
-        game_title = "未知游戏"
-        if "game" in prompt.lower() or "游戏" in prompt:
-            if "title" in prompt.lower():
-                start = prompt.lower().find("title") + len("title")
-                if ":" in prompt[start:start+50]:
-                    colon_idx = prompt.find(":", start)
-                    next_newline = prompt.find("\n", colon_idx)
-                    if next_newline > colon_idx:
-                        game_title = prompt[colon_idx+1:next_newline].strip()
+        game_info = self._parse_game_info_from_prompt(prompt)
+        return self._generate_diverse_description(game_info)
+    
+    def _parse_game_info_from_prompt(self, prompt: str) -> Dict[str, Any]:
+        game_info = {
+            'title': '未知游戏',
+            'genres': [],
+            'description': '',
+            'release_date': '未知',
+            'price': 'N/A',
+            'source': 'Unknown',
+            'review': '',
+            'score': '',
+            'user_preference': ''
+        }
         
-        return f"""## {game_title}
+        lines = prompt.split('\n')
+        for line in lines:
+            line_lower = line.lower()
+            
+            if '游戏名称' in line or 'title' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['title'] = line[colon_idx+1:].strip()
+            
+            elif '游戏类型' in line or 'genres' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    genres_str = line[colon_idx+1:].strip()
+                    game_info['genres'] = [g.strip() for g in genres_str.split(',')]
+            
+            elif '发布日期' in line or 'release_date' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['release_date'] = line[colon_idx+1:].strip()
+            
+            elif '价格' in line and '价格历史' not in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['price'] = line[colon_idx+1:].strip()
+            
+            elif '来源' in line or 'source' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['source'] = line[colon_idx+1:].strip()
+            
+            elif '玩家评价' in line or 'review' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['review'] = line[colon_idx+1:].strip()
+            
+            elif '评分' in line and '评论' not in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['score'] = line[colon_idx+1:].strip()
+            
+            elif '官方简介' in line or 'description' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['description'] = line[colon_idx+1:].strip()
+            
+            elif '用户偏好' in line or 'user_preference' in line_lower:
+                if ':' in line:
+                    colon_idx = line.find(':')
+                    game_info['user_preference'] = line[colon_idx+1:].strip()
+        
+        return game_info
+    
+    def _generate_diverse_description(self, game_info: Dict[str, Any]) -> str:
+        title = game_info['title']
+        genres = game_info['genres']
+        official_description = game_info['description']
+        release_date = game_info['release_date']
+        price = game_info['price']
+        review = game_info['review']
+        score = game_info['score']
+        user_preference = game_info['user_preference']
+        
+        selected_template = self._select_template_by_genres(genres)
+        
+        random_variations = self._get_random_variations()
+        
+        description = selected_template.format(title=title)
+        
+        description = self._inject_game_details(
+            description, 
+            title, genres, official_description, release_date, price, review, score, user_preference
+        )
+        
+        description = self._apply_random_variations(description, random_variations)
+        
+        return description
+    
+    def _select_template_by_genres(self, genres: List[str]) -> str:
+        template_keys = list(settings.MOCK_DESCRIPTIONS.keys())
+        template_keys.remove('default')
+        
+        for genre in genres:
+            genre_lower = genre.lower()
+            for key in template_keys:
+                if key.lower() in genre_lower or genre_lower in key.lower():
+                    return settings.MOCK_DESCRIPTIONS[key]
+        
+        if genres:
+            first_genre = genres[0].lower()
+            for key in template_keys:
+                if key.lower() in first_genre or first_genre in key.lower():
+                    return settings.MOCK_DESCRIPTIONS[key]
+        
+        return settings.MOCK_DESCRIPTIONS['default']
+    
+    def _get_random_variations(self) -> Dict[str, Any]:
+        variations = {
+            'emphasis_words': random.sample([
+                '绝对', '真正', '十分', '特别', '非常', '极其', '格外', '相当'
+            ], 2),
+            'recommendation_tones': random.choice([
+                '强烈推荐', '不容错过', '值得一试', '必玩之作', '诚意推荐'
+            ]),
+            'feature_highlights': random.sample([
+                '画面表现', '音效设计', '游戏玩法', '剧情故事', '角色塑造',
+                '关卡设计', '多人模式', '开放世界', '战斗系统', '解谜元素'
+            ], 3),
+            'sentiment_adj': random.choice([
+                '令人难忘', '震撼人心', '精彩绝伦', '回味无穷', '沉浸其中'
+            ])
+        }
+        return variations
+    
+    def _inject_game_details(
+        self, 
+        description: str, 
+        title: str, 
+        genres: List[str],
+        original_desc: str,
+        release_date: str,
+        price: str,
+        review: str,
+        score: str,
+        user_preference: str
+    ) -> str:
+        lines = description.split('\n')
+        result_lines = []
+        
+        for line in lines:
+            if '游戏特色' in line or '战斗特色' in line or '世界特色' in line or '冒险特色' in line:
+                result_lines.append(line)
+                if genres:
+                    genre_str = '、'.join(genres)
+                    result_lines.append(f"- **游戏类型**：{genre_str}")
+                if release_date and release_date != '未知':
+                    result_lines.append(f"- **发行日期**：{release_date}")
+                if price and price != 'N/A':
+                    result_lines.append(f"- **价格**：{price}")
+            elif '推荐人群' in line:
+                result_lines.append(line)
+                if user_preference:
+                    result_lines.append(f"\n根据您的偏好「{user_preference}」，这款游戏特别符合您的兴趣点。")
+            else:
+                result_lines.append(line)
+        
+        return '\n'.join(result_lines)
+    
+    def _apply_random_variations(self, description: str, variations: Dict[str, Any]) -> str:
+        lines = description.split('\n')
+        result_lines = []
+        
+        for line in lines:
+            if '备受期待' in line or '热血沸腾' in line or '史诗般' in line or '充满无限可能' in line or '激动人心' in line:
+                emphasis = variations['emphasis_words'][0]
+                line = line.replace('备受期待', f'{emphasis}备受期待')
+                line = line.replace('热血沸腾', f'{emphasis}热血沸腾')
+                line = line.replace('史诗般', f'{emphasis}史诗般')
+                line = line.replace('充满无限可能', f'{emphasis}充满无限可能')
+                line = line.replace('激动人心', f'{emphasis}激动人心')
+            
+            if '推荐理由' in line:
+                result_lines.append(line)
+                highlights = '、'.join(variations['feature_highlights'])
+                result_lines.append(f"这款游戏在{highlights}等方面都表现出色。")
+                result_lines.append(f"整体体验{variations['sentiment_adj']}，{variations['recommendation_tones']}！")
+            else:
+                result_lines.append(line)
+        
+        return '\n'.join(result_lines)
 
-这是一款备受期待的游戏大作！
+SYSTEM_PROMPT_VARIANTS = [
+    "你是一位专业的游戏评测员和推荐专家。请用清晰、有吸引力的语言介绍游戏，突出游戏的特色和卖点。",
+    "你是一位热情的游戏玩家和推荐者。请用生动有趣的语言分享你对这款游戏的看法，让读者感受到游戏的魅力。",
+    "你是一位资深游戏媒体编辑。请撰写一篇简洁但信息量丰富的游戏推荐文章，平衡客观描述和主观感受。",
+    "你是一位游戏行业分析师。请从游戏设计、玩法机制、市场定位等角度来介绍这款游戏的独特之处。",
+    "你是一位游戏社区的活跃用户。请用口语化、接地气的语言向朋友们推荐这款游戏，分享真实的游玩感受。"
+]
 
-### 游戏特色：
-- 精美的画面和震撼的音效
-- 丰富的游戏内容和剧情
-- 多样化的游戏玩法
-- 支持多人联机模式
-
-### 玩家评价：
-这款游戏凭借其出色的游戏设计和沉浸式的游戏体验，获得了玩家们的广泛好评。推荐指数：⭐⭐⭐⭐⭐
-
-### 推荐理由：
-如果你正在寻找一款高质量的游戏，这款绝对值得尝试。游戏的画面表现力、剧情深度和玩法多样性都达到了业界领先水平。"""
+DESCRIPTION_ANGLES = [
+    "侧重于游戏的玩法特色和操作体验",
+    "侧重于游戏的故事剧情和角色塑造",
+    "侧重于游戏的画面表现和音效设计",
+    "侧重于游戏的创新点和独特之处",
+    "侧重于游戏的性价比和适合人群",
+    "侧重于游戏的多人模式和社交体验"
+]
 
 class OpenAIProvider(BaseLLMProvider):
     def __init__(self, api_key: Optional[str] = None, model: str = "gpt-3.5-turbo"):
@@ -57,21 +236,38 @@ class OpenAIProvider(BaseLLMProvider):
                 raise ImportError("OpenAI package not installed. Run: pip install openai")
         return self._client
     
+    def _get_diverse_parameters(self) -> Dict[str, Any]:
+        temperature = random.uniform(0.6, 0.9)
+        system_prompt = random.choice(SYSTEM_PROMPT_VARIANTS)
+        description_angle = random.choice(DESCRIPTION_ANGLES)
+        
+        return {
+            'temperature': temperature,
+            'system_prompt': system_prompt,
+            'description_angle': description_angle
+        }
+    
     def generate(self, prompt: str, **kwargs) -> str:
         if not self.api_key:
             raise ValueError("OpenAI API key not configured")
         
         client = self._get_client()
         
+        diverse_params = self._get_diverse_parameters()
+        
+        enhanced_prompt = prompt
+        if '请结合用户的偏好' not in prompt:
+            enhanced_prompt = f"{prompt}\n\n写作建议：{diverse_params['description_angle']}。"
+        
         try:
             response = client.chat.completions.create(
                 model=self.model,
                 messages=[
-                    {"role": "system", "content": "你是一位专业的游戏评测员和推荐专家。请用清晰、有吸引力的语言介绍游戏，突出游戏的特色和卖点。"},
-                    {"role": "user", "content": prompt}
+                    {"role": "system", "content": diverse_params['system_prompt']},
+                    {"role": "user", "content": enhanced_prompt}
                 ],
                 max_tokens=kwargs.get("max_tokens", 1000),
-                temperature=kwargs.get("temperature", 0.7)
+                temperature=diverse_params['temperature']
             )
             return response.choices[0].message.content
         except Exception as e:

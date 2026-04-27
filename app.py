@@ -9,7 +9,10 @@ from graph_builder import game_graph, classic_game_graph
 import settings
 from utils.security import setup_secure_logging
 import logging
-from typing import List, Dict, Any
+import hashlib
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import List, Dict, Any, Tuple
 from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
@@ -69,23 +72,135 @@ class GameCache:
     def __init__(self, ttl_seconds: int = 300):
         self._cache: Dict[str, Dict[str, Any]] = {}
         self._ttl = ttl_seconds
+        self._lock = threading.Lock()
     
     def get(self, key: str) -> Any:
-        if key in self._cache:
-            cached = self._cache[key]
-            if (datetime.now() - cached['timestamp']).total_seconds() < self._ttl:
-                return cached['data']
-            else:
-                del self._cache[key]
+        with self._lock:
+            if key in self._cache:
+                cached = self._cache[key]
+                if (datetime.now() - cached['timestamp']).total_seconds() < self._ttl:
+                    return cached['data']
+                else:
+                    del self._cache[key]
         return None
     
     def set(self, key: str, data: Any):
-        self._cache[key] = {
-            'data': data,
-            'timestamp': datetime.now()
-        }
+        with self._lock:
+            self._cache[key] = {
+                'data': data,
+                'timestamp': datetime.now()
+            }
+    
+    def get_or_compute(self, key: str, compute_func, *args, **kwargs) -> Any:
+        result = self.get(key)
+        if result is not None:
+            return result
+        result = compute_func(*args, **kwargs)
+        self.set(key, result)
+        return result
 
 game_cache = GameCache(ttl_seconds=300)
+description_cache = GameCache(ttl_seconds=600)
+
+def _generate_description_cache_key(game: Dict[str, Any], user_input: str = "") -> str:
+    title = game.get('title', '')
+    app_id = game.get('app_id', '')
+    genres = ','.join(game.get('genres', []))
+    key_content = f"{title}|{app_id}|{genres}|{user_input}"
+    return hashlib.md5(key_content.encode('utf-8')).hexdigest()
+
+def _generate_single_description(game: Dict[str, Any], user_input: str) -> Tuple[Dict[str, Any], str]:
+    cache_key = _generate_description_cache_key(game, user_input)
+    
+    cached = description_cache.get(cache_key)
+    if cached:
+        logger.debug(f"Using cached description for: {game.get('title')}")
+        return (game, cached)
+    
+    try:
+        description = llm_generator.generate_description(game, user_input)
+        description_cache.set(cache_key, description)
+        return (game, description)
+    except Exception as e:
+        logger.error(f"Error generating description for {game.get('title')}: {e}")
+        fallback = f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+        return (game, fallback)
+
+def _generate_descriptions_parallel(games: List[Dict[str, Any]], user_input: str, max_workers: int = 3) -> List[Dict[str, Any]]:
+    if not games:
+        return []
+    
+    results = []
+    
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_game = {
+            executor.submit(_generate_single_description, game, user_input): game 
+            for game in games
+        }
+        
+        for future in as_completed(future_to_game):
+            try:
+                game, description = future.result()
+                results.append({
+                    'game': game,
+                    'description': description
+                })
+            except Exception as e:
+                game = future_to_game[future]
+                logger.error(f"Error in parallel description generation for {game.get('title')}: {e}")
+                results.append({
+                    'game': game,
+                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+                })
+    
+    original_order = {game['title']: i for i, game in enumerate(games)}
+    results.sort(key=lambda x: original_order.get(x['game'].get('title', ''), 999))
+    
+    return results
+
+def _fetch_game_image_parallel(game: Dict[str, Any]) -> Dict[str, Any]:
+    if game.get('capsule_image'):
+        return game
+    
+    try:
+        image_result = image_search_crawler.get_game_images(
+            game['title'], 
+            game.get('genres', [])
+        )
+        if image_result.get('capsule_image'):
+            game['capsule_image'] = image_result['capsule_image']
+            game['image_url'] = image_result['image_url']
+            if image_result.get('source'):
+                game['image_source'] = image_result['source']
+            if image_result.get('app_id') and image_result['app_id'] != game.get('app_id'):
+                if 'steam_' not in game['app_id']:
+                    game['original_app_id'] = game['app_id']
+                    game['app_id'] = image_result['app_id']
+            if image_result.get('url') and not game.get('url'):
+                game['url'] = image_result['url']
+            logger.info(f"Found cover image for '{game['title']}' from {image_result.get('source', 'unknown')}")
+    except Exception as e:
+        logger.warning(f"Failed to get image for '{game['title']}': {e}")
+    
+    return game
+
+def _fetch_images_parallel(games: List[Dict[str, Any]], max_workers: int = 2) -> List[Dict[str, Any]]:
+    games_needing_images = [g for g in games if not g.get('capsule_image')]
+    if not games_needing_images:
+        return games
+    
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        results = list(executor.map(_fetch_game_image_parallel, games_needing_images))
+    
+    title_to_result = {g['title']: g for g in results}
+    final_games = []
+    for game in games:
+        if game['title'] in title_to_result:
+            final_games.append(title_to_result[game['title']])
+        else:
+            final_games.append(game)
+    
+    return final_games
 
 def fetch_classic_games(search_keywords: List[str] = None, preferred_genres: List[str] = None, count: int = 10) -> List[Dict[str, Any]]:
     search_keywords = search_keywords or []
@@ -112,27 +227,8 @@ def fetch_classic_games(search_keywords: List[str] = None, preferred_genres: Lis
             game['inferred_genres'] = False
         if 'ign_score' not in game and 'score' in game:
             game['ign_score'] = game['score']
-        
-        if not game.get('capsule_image'):
-            try:
-                image_result = image_search_crawler.get_game_images(
-                    game['title'], 
-                    game.get('genres', [])
-                )
-                if image_result.get('capsule_image'):
-                    game['capsule_image'] = image_result['capsule_image']
-                    game['image_url'] = image_result['image_url']
-                    if image_result.get('source'):
-                        game['image_source'] = image_result['source']
-                    if image_result.get('app_id') and image_result['app_id'] != game.get('app_id'):
-                        if 'steam_' not in game['app_id']:
-                            game['original_app_id'] = game['app_id']
-                            game['app_id'] = image_result['app_id']
-                    if image_result.get('url') and not game.get('url'):
-                        game['url'] = image_result['url']
-                    logger.info(f"Found cover image for '{game['title']}' from {image_result.get('source', 'unknown')}")
-            except Exception as e:
-                logger.warning(f"Failed to get image for '{game['title']}': {e}")
+    
+    classic_games = _fetch_images_parallel(classic_games, max_workers=2)
     
     classic_game_graph.add_games(classic_games)
     logger.info(f"Added {len(classic_games)} classic games to classic game graph")
@@ -456,35 +552,19 @@ def recommend_games():
         for i, game in enumerate(ranked_classic_games[:10]):
             logger.info(f"  Classic #{i+1}: {game.get('title')} (match_score: {game.get('match_score', 0)}, ign_score: {game.get('ign_score', game.get('score', 'N/A'))}, genres: {game.get('genres', [])})")
         
-        generated_descriptions = []
-        for game in recommended_games[:settings.MAX_RECOMMENDATIONS]:
-            try:
-                description = llm_generator.generate_description(game, user_input)
-                generated_descriptions.append({
-                    'game': game,
-                    'description': description
-                })
-            except Exception as e:
-                logger.error(f"Error generating description for {game.get('title')}: {e}")
-                generated_descriptions.append({
-                    'game': game,
-                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
-                })
+        logger.info("Generating descriptions in parallel for recent games...")
+        generated_descriptions = _generate_descriptions_parallel(
+            recommended_games[:settings.MAX_RECOMMENDATIONS], 
+            user_input,
+            max_workers=3
+        )
         
-        classic_descriptions = []
-        for game in ranked_classic_games[:10]:
-            try:
-                description = llm_generator.generate_description(game, user_input)
-                classic_descriptions.append({
-                    'game': game,
-                    'description': description
-                })
-            except Exception as e:
-                logger.error(f"Error generating description for classic {game.get('title')}: {e}")
-                classic_descriptions.append({
-                    'game': game,
-                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
-                })
+        logger.info("Generating descriptions in parallel for classic games...")
+        classic_descriptions = _generate_descriptions_parallel(
+            ranked_classic_games[:10], 
+            user_input,
+            max_workers=3
+        )
         
         return jsonify({
             'success': True,
