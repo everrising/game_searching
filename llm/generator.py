@@ -204,3 +204,123 @@ class GameDescriptionGenerator:
         parts.append("这款游戏在同类型游戏中表现出色，值得玩家尝试。")
         
         return '\n'.join(parts)
+    
+    def generate_graph_summary(self, graph_data: dict, is_classic: bool = False) -> str:
+        stats = graph_data.get('stats', {})
+        nodes = graph_data.get('nodes', [])
+        
+        game_count = stats.get('game_count', 0)
+        genre_count = stats.get('genre_count', 0)
+        total_edges = stats.get('total_edges', 0)
+        genre_game_counts = stats.get('genre_game_counts', {})
+        
+        game_nodes = [n for n in nodes if n.get('type') == 'game']
+        genre_nodes = [n for n in nodes if n.get('type') == 'genre']
+        
+        sorted_genres = sorted(genre_game_counts.items(), key=lambda x: x[1], reverse=True)
+        top_genres = sorted_genres[:5]
+        
+        graph_type = "经典游戏" if is_classic else "近期游戏"
+        
+        prompt = self._build_graph_summary_prompt(
+            graph_type=graph_type,
+            game_count=game_count,
+            genre_count=genre_count,
+            top_genres=top_genres,
+            game_nodes=game_nodes,
+            is_classic=is_classic
+        )
+        
+        try:
+            return self.provider.generate(prompt)
+        except Exception as e:
+            logger.error(f"Failed to generate graph summary: {e}")
+            return self._generate_fallback_graph_summary(
+                graph_type=graph_type,
+                game_count=game_count,
+                genre_count=genre_count,
+                top_genres=top_genres
+            )
+    
+    def _build_graph_summary_prompt(
+        self,
+        graph_type: str,
+        game_count: int,
+        genre_count: int,
+        top_genres: list,
+        game_nodes: list,
+        is_classic: bool = False
+    ) -> str:
+        prompt_parts = [
+            f"请为以下{graph_type}关系云图生成一段简明扼要的总结分析：\n",
+            f"\n【云图基本信息】",
+            f"- 游戏总数: {game_count} 个",
+            f"- 游戏类型数: {genre_count} 种",
+        ]
+        
+        if top_genres:
+            prompt_parts.append(f"\n【热门类型排行】")
+            for i, (genre, count) in enumerate(top_genres, 1):
+                prompt_parts.append(f"{i}. {genre}（{count}个游戏）")
+        
+        if game_nodes and len(game_nodes) > 0:
+            prompt_parts.append(f"\n【部分游戏示例】")
+            sample_games = game_nodes[:8]
+            for game in sample_games:
+                title = game.get('title', game.get('label', 'Unknown'))
+                genres = ', '.join(game.get('genres', [])) or '未知类型'
+                price = game.get('price', 'N/A')
+                release_date = game.get('release_date', '未知')
+                game_info = f"- {title}"
+                if genres and genres != '未知类型':
+                    game_info += f"（{genres}）"
+                if price != 'N/A':
+                    game_info += f" - 价格: {price}"
+                if release_date != '未知':
+                    game_info += f" - 发行: {release_date}"
+                prompt_parts.append(game_info)
+        
+        if is_classic:
+            prompt_parts.append("""\n\n请用中文撰写云图总结，要求：
+1. 分析这些经典游戏的类型分布特点
+2. 指出哪些类型在经典游戏中最受欢迎
+3. 总结经典游戏的共同特征和趋势
+4. 字数控制在200-400字之间
+5. 使用Markdown格式，适当使用加粗和列表""")
+        else:
+            prompt_parts.append("""\n\n请用中文撰写云图总结，要求：
+1. 分析近期游戏的类型分布特点
+2. 指出哪些类型是近期的热门趋势
+3. 总结近期游戏市场的动态
+4. 字数控制在200-400字之间
+5. 使用Markdown格式，适当使用加粗和列表""")
+        
+        return '\n'.join(prompt_parts)
+    
+    def _generate_fallback_graph_summary(
+        self,
+        graph_type: str,
+        game_count: int,
+        genre_count: int,
+        top_genres: list
+    ) -> str:
+        parts = [f"## {graph_type}云图概览\n"]
+        
+        parts.append(f"**基本统计**：")
+        parts.append(f"- 游戏总数：{game_count} 个")
+        parts.append(f"- 类型总数：{genre_count} 种\n")
+        
+        if top_genres:
+            parts.append("**热门类型分布**：")
+            for i, (genre, count) in enumerate(top_genres, 1):
+                parts.append(f"{i}. **{genre}**：包含 {count} 个游戏")
+            parts.append("")
+        
+        if graph_type == "经典游戏":
+            parts.append("**分析总结**：")
+            parts.append("这些经典游戏展示了游戏史上最受欢迎的类型和作品。从类型分布来看，动作、冒险、角色扮演等类型在经典游戏中占据主导地位，这些类型的游戏往往具有深厚的故事背景、丰富的游戏机制和持久的玩家吸引力。")
+        else:
+            parts.append("**分析总结**：")
+            parts.append("近期游戏市场呈现多元化发展趋势，各种类型的游戏都有新作推出。热门类型反映了当前玩家的兴趣偏好和市场动态。建议关注近期发行的游戏，以把握最新的游戏趋势。")
+        
+        return '\n'.join(parts)

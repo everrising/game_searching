@@ -3,6 +3,7 @@ from crawlers.steam_crawler import SteamCrawler
 from crawlers.ign_crawler import IgnCrawler
 from crawlers.game_detail_crawler import GameDetailCrawler
 from crawlers.image_search_crawler import ImageSearchCrawler
+from crawlers.xiaoheihe_crawler import XiaoheiheCrawler
 from llm.generator import GameDescriptionGenerator
 from graph_builder import game_graph, classic_game_graph
 import settings
@@ -26,6 +27,7 @@ steam_crawler = SteamCrawler(timeout=settings.CRAWLER_TIMEOUT)
 ign_crawler = IgnCrawler(timeout=settings.CRAWLER_TIMEOUT)
 detail_crawler = GameDetailCrawler(timeout=settings.CRAWLER_TIMEOUT)
 image_search_crawler = ImageSearchCrawler(timeout=settings.CRAWLER_TIMEOUT)
+xiaoheihe_crawler = XiaoheiheCrawler(timeout=settings.CRAWLER_TIMEOUT)
 llm_generator = GameDescriptionGenerator()
 
 KEYWORD_SYNONYMS = {
@@ -833,6 +835,125 @@ def refresh_classic_graph():
         })
     except Exception as e:
         logger.error(f"Error refreshing classic graph: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/summary', methods=['GET'])
+def get_graph_summary():
+    try:
+        graph_data = game_graph.get_graph_data()
+        
+        game_count = graph_data.get('stats', {}).get('game_count', 0)
+        if game_count == 0:
+            return jsonify({
+                'success': False,
+                'error': '云图中暂无游戏数据，请先刷新云图或搜索游戏'
+            }), 400
+        
+        summary = llm_generator.generate_graph_summary(graph_data, is_classic=False)
+        
+        return jsonify({
+            'success': True,
+            'summary': summary,
+            'stats': graph_data.get('stats', {})
+        })
+    except Exception as e:
+        logger.error(f"Error generating graph summary: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/graph/classic/summary', methods=['GET'])
+def get_classic_graph_summary():
+    try:
+        graph_data = classic_game_graph.get_graph_data()
+        
+        game_count = graph_data.get('stats', {}).get('game_count', 0)
+        if game_count == 0:
+            return jsonify({
+                'success': False,
+                'error': '经典游戏云图中暂无数据，请先刷新经典云图'
+            }), 400
+        
+        summary = llm_generator.generate_graph_summary(graph_data, is_classic=True)
+        
+        return jsonify({
+            'success': True,
+            'summary': summary,
+            'stats': graph_data.get('stats', {})
+        })
+    except Exception as e:
+        logger.error(f"Error generating classic graph summary: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/games/price-history', methods=['POST'])
+def get_game_price_history():
+    try:
+        data = request.get_json() or {}
+        game = data.get('game', {})
+        
+        if not game:
+            return jsonify({
+                'success': False,
+                'error': '缺少游戏信息'
+            }), 400
+        
+        game_title = game.get('title', '')
+        steam_app_id = game.get('app_id', '')
+        
+        logger.info(f"Fetching price history for game: {game_title} (app_id: {steam_app_id})")
+        
+        price_history = xiaoheihe_crawler.get_game_price_info(game)
+        
+        if price_history:
+            return jsonify({
+                'success': True,
+                'price_history': price_history
+            })
+        else:
+            return jsonify({
+                'success': False,
+                'error': '未找到该游戏的价格历史信息'
+            }), 404
+            
+    except Exception as e:
+        logger.error(f"Error fetching price history: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/games/<app_id>/price-history', methods=['GET'])
+def get_steam_game_price_history(app_id):
+    try:
+        logger.info(f"Fetching price history for Steam app_id: {app_id}")
+        
+        game = {
+            'title': '',
+            'app_id': app_id
+        }
+        
+        price_history = xiaoheihe_crawler.get_game_price_info(game)
+        
+        if price_history:
+            return jsonify({
+                'success': True,
+                'price_history': price_history
+            })
+        else:
+            return jsonify({
+                'success': False,
+                'error': '未找到该游戏的价格历史信息'
+            }), 404
+            
+    except Exception as e:
+        logger.error(f"Error fetching price history for app_id {app_id}: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
             'error': str(e)
