@@ -1,0 +1,490 @@
+from flask import Flask, render_template, request, jsonify
+from crawlers.steam_crawler import SteamCrawler
+from crawlers.ign_crawler import IgnCrawler
+from crawlers.game_detail_crawler import GameDetailCrawler
+from llm.generator import GameDescriptionGenerator
+import settings
+from utils.security import setup_secure_logging
+import logging
+from typing import List, Dict, Any
+from datetime import datetime
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+setup_secure_logging()
+
+app = Flask(__name__)
+app.config['SECRET_KEY'] = settings.SECRET_KEY
+app.config['DEBUG'] = settings.DEBUG
+
+settings.print_config_summary()
+
+steam_crawler = SteamCrawler(timeout=settings.CRAWLER_TIMEOUT)
+ign_crawler = IgnCrawler(timeout=settings.CRAWLER_TIMEOUT)
+detail_crawler = GameDetailCrawler(timeout=settings.CRAWLER_TIMEOUT)
+llm_generator = GameDescriptionGenerator()
+
+KEYWORD_SYNONYMS = {
+    '动作': ['动作', 'act', 'action', '战斗', '打击', '格斗', '打斗', '战士', '刺客', '忍者'],
+    '冒险': ['冒险', 'adventure', '探险', '探索', 'journey', 'quest', '旅程'],
+    '角色扮演': ['角色扮演', 'rpg', 'role', '养成', '幻想', 'fantasy', '史诗', '英雄', '角色'],
+    '开放世界': ['开放世界', 'open world', '沙盒', 'sandbox', '自由', '无缝', '广阔', '大世界'],
+    '恐怖': ['恐怖', 'horror', '惊悚', 'scary', '生存', 'survival', '丧尸', '僵尸', '幽灵', '鬼', '吓人'],
+    '策略': ['策略', '战棋', '战略', 'strategy', '战术', '塔防', 'defense', '计谋', '回合制'],
+    '射击': ['射击', 'shooter', 'fps', 'tps', '枪战', '打枪', '狙击', '枪', '第一人称'],
+    '休闲': ['休闲', 'casual', '放松', '轻松', '放置', 'idle', '益智', '拼图', '解压'],
+    '模拟': ['模拟', 'sim', '经营', '建造', 'city', '农场', '工厂', '生活', '养成'],
+    '多人': ['多人', 'multiplayer', '联机', '合作', 'coop', '对战', '竞技', '组队', '朋友'],
+}
+
+def expand_keywords(keywords: List[str]) -> List[str]:
+    expanded = set(keywords)
+    for keyword in keywords:
+        keyword_lower = keyword.lower()
+        for category, synonyms in KEYWORD_SYNONYMS.items():
+            if keyword_lower in [s.lower() for s in synonyms]:
+                for s in synonyms:
+                    expanded.add(s.lower())
+    return list(expanded)
+
+def infer_game_genre_from_title(title: str) -> List[str]:
+    inferred = set()
+    title_lower = title.lower()
+    
+    for genre, keywords in settings.TITLE_GENRE_KEYWORDS.items():
+        for keyword in keywords:
+            if keyword.lower() in title_lower:
+                inferred.add(genre)
+                break
+    
+    return list(inferred)
+
+class GameCache:
+    def __init__(self, ttl_seconds: int = 300):
+        self._cache: Dict[str, Dict[str, Any]] = {}
+        self._ttl = ttl_seconds
+    
+    def get(self, key: str) -> Any:
+        if key in self._cache:
+            cached = self._cache[key]
+            if (datetime.now() - cached['timestamp']).total_seconds() < self._ttl:
+                return cached['data']
+            else:
+                del self._cache[key]
+        return None
+    
+    def set(self, key: str, data: Any):
+        self._cache[key] = {
+            'data': data,
+            'timestamp': datetime.now()
+        }
+
+game_cache = GameCache(ttl_seconds=300)
+
+def fetch_games_from_sources(search_keywords: List[str] = None, preferred_genres: List[str] = None) -> Dict[str, Any]:
+    search_keywords = search_keywords or []
+    preferred_genres = preferred_genres or []
+    
+    cache_key = 'recent_games'
+    if search_keywords or preferred_genres:
+        cache_key = f"search_{'_'.join(search_keywords)}_{'_'.join(preferred_genres)}"
+    
+    cached = game_cache.get(cache_key)
+    if cached:
+        logger.info(f"Using cached games ({len(cached.get('games', []))} games)")
+        return cached
+    
+    games = []
+    source_counts = {
+        'steam': 0,
+        'ign': 0
+    }
+    seen_app_ids = set()
+    
+    search_terms = []
+    if search_keywords:
+        search_terms.extend(search_keywords)
+    if preferred_genres:
+        search_terms.extend(preferred_genres)
+    
+    if settings.STEAM_ENABLED:
+        try:
+            if search_terms:
+                steam_games = steam_crawler.search_games(search_terms, count=settings.MAX_GAMES_PER_SOURCE)
+            else:
+                steam_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+            
+            for game in steam_games:
+                app_id = game.get('app_id', '')
+                if app_id and app_id not in seen_app_ids:
+                    seen_app_ids.add(app_id)
+                    games.append(game)
+            
+            source_counts['steam'] = len(steam_games)
+            logger.info(f"Fetched {len(steam_games)} games from Steam")
+        except Exception as e:
+            logger.warning(f"Steam crawler error: {e}")
+    
+    if settings.IGN_ENABLED:
+        try:
+            ign_games = ign_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
+            source_counts['ign'] = len(ign_games)
+            games.extend(ign_games)
+            logger.info(f"Fetched {len(ign_games)} games from IGN")
+        except Exception as e:
+            logger.warning(f"IGN crawler error: {e}")
+    
+    if search_terms:
+        try:
+            extra_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE // 2)
+            for game in extra_games:
+                app_id = game.get('app_id', '')
+                if app_id and app_id not in seen_app_ids:
+                    seen_app_ids.add(app_id)
+                    games.append(game)
+            logger.info(f"Added {len(extra_games)} additional popular games for variety")
+        except Exception as e:
+            logger.warning(f"Error fetching extra games: {e}")
+    
+    games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
+    
+    result = {
+        'games': games,
+        'source_counts': source_counts,
+        'total': len(games),
+        'search_terms_used': search_terms
+    }
+    
+    game_cache.set(cache_key, result)
+    return result
+
+def calculate_match_score(
+    game: Dict[str, Any],
+    search_keywords: List[str],
+    preferred_genres: List[str],
+    expanded_keywords: List[str]
+) -> float:
+    score = 0.0
+    exact_match_bonus = 15.0
+    partial_match_bonus = 8.0
+    title_match_bonus = 5.0
+    
+    game_title = game.get('title', '').lower()
+    game_description = game.get('description', '').lower()
+    game_genres = [g.lower() for g in game.get('genres', [])]
+    game_review = game.get('review', '').lower()
+    search_keyword = game.get('search_keyword', '').lower()
+    
+    if search_keyword and search_keyword != 'recent':
+        for keyword in search_keywords:
+            if keyword.lower() in search_keyword or search_keyword in keyword.lower():
+                score += 25.0
+                logger.debug(f"Direct Steam search match for '{keyword}': +25.0")
+        
+        for pref_genre in preferred_genres:
+            if pref_genre.lower() in search_keyword or search_keyword in pref_genre.lower():
+                score += 20.0
+                logger.debug(f"Direct Steam search match for genre '{pref_genre}': +20.0")
+    
+    if not game_genres:
+        inferred = infer_game_genre_from_title(game.get('title', ''))
+        if inferred:
+            game_genres = [g.lower() for g in inferred]
+            game['inferred_genres'] = True
+            game['genres'] = inferred
+    
+    all_game_text = f"{game_title} {game_description} {' '.join(game_genres)}"
+    
+    for keyword in search_keywords:
+        keyword_lower = keyword.lower()
+        
+        if keyword_lower == game_title:
+            score += exact_match_bonus
+            logger.debug(f"Exact title match for '{keyword}': +{exact_match_bonus}")
+        elif keyword_lower in game_title:
+            score += title_match_bonus
+            logger.debug(f"Title contains '{keyword}': +{title_match_bonus}")
+        
+        if keyword_lower in game_description:
+            score += partial_match_bonus * 0.5
+            logger.debug(f"Description contains '{keyword}': +{partial_match_bonus * 0.5}")
+        
+        for game_genre in game_genres:
+            if keyword_lower == game_genre:
+                score += exact_match_bonus
+                logger.debug(f"Exact genre match '{keyword}': +{exact_match_bonus}")
+            elif keyword_lower in game_genre:
+                score += partial_match_bonus
+                logger.debug(f"Genre contains '{keyword}': +{partial_match_bonus}")
+            elif game_genre in keyword_lower:
+                score += partial_match_bonus * 0.7
+                logger.debug(f"Keyword contains genre '{game_genre}': +{partial_match_bonus * 0.7}")
+    
+    for keyword in expanded_keywords:
+        keyword_lower = keyword.lower()
+        
+        if keyword_lower in game_title:
+            score += 2.0
+        
+        if keyword_lower in game_description:
+            score += 1.0
+        
+        for game_genre in game_genres:
+            if keyword_lower in game_genre or game_genre in keyword_lower:
+                score += 1.5
+    
+    for pref_genre in preferred_genres:
+        pref_genre_lower = pref_genre.lower()
+        
+        for game_genre in game_genres:
+            if pref_genre_lower == game_genre:
+                score += exact_match_bonus
+            elif pref_genre_lower in game_genre or game_genre in pref_genre_lower:
+                score += partial_match_bonus
+        
+        for category, synonyms in KEYWORD_SYNONYMS.items():
+            if pref_genre_lower in [s.lower() for s in synonyms] or pref_genre_lower == category.lower():
+                for game_genre in game_genres:
+                    if any(s.lower() in game_genre for s in synonyms):
+                        score += partial_match_bonus * 0.5
+                        break
+    
+    if '好评如潮' in game_review or 'overwhelmingly positive' in game_review:
+        score += 3.0
+    elif '特别好评' in game_review or 'very positive' in game_review:
+        score += 2.0
+    elif '好评' in game_review or 'positive' in game_review:
+        score += 1.0
+    
+    if '免费' in game.get('price', '').lower():
+        score += 0.5
+    
+    return score
+
+def filter_and_rank_games(
+    games: List[Dict[str, Any]],
+    search_keywords: List[str],
+    preferred_genres: List[str]
+) -> List[Dict[str, Any]]:
+    if not games:
+        return []
+    
+    has_search_criteria = bool(search_keywords or preferred_genres)
+    
+    expanded_keywords = expand_keywords(search_keywords)
+    logger.info(f"Expanded keywords: {search_keywords} -> {expanded_keywords}")
+    
+    scored_games = []
+    for game in games:
+        score = calculate_match_score(game, search_keywords, preferred_genres, expanded_keywords)
+        game_copy = game.copy()
+        game_copy['match_score'] = score
+        scored_games.append(game_copy)
+    
+    if has_search_criteria:
+        scored_with_score = [g for g in scored_games if g['match_score'] > 0]
+        scored_with_score.sort(key=lambda x: (x['match_score'], x.get('release_date', '')), reverse=True)
+        
+        scored_without_score = [g for g in scored_games if g['match_score'] == 0]
+        scored_without_score.sort(key=lambda x: x.get('release_date', ''), reverse=True)
+        
+        if scored_with_score:
+            logger.info(f"Found {len(scored_with_score)} games with score > 0, {len(scored_without_score)} with score = 0")
+            result = scored_with_score + scored_without_score[:5]
+        else:
+            logger.info("No games matched criteria, returning popular games as fallback")
+            result = scored_without_score
+    else:
+        scored_games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
+        result = scored_games
+    
+    return result[:settings.MAX_RECOMMENDATIONS * 2]
+
+@app.route('/')
+def index():
+    return render_template('index.html', genres=settings.GAME_GENRES)
+
+@app.route('/api/config', methods=['GET'])
+def get_config():
+    return jsonify({
+        'success': True,
+        'config': {
+            'llm_provider': settings.LLM_CONFIG['name'],
+            'model': settings.LLM_CONFIG['model'],
+            'max_recommendations': settings.MAX_RECOMMENDATIONS,
+            'game_genres': settings.GAME_GENRES,
+        }
+    })
+
+@app.route('/api/games/recent', methods=['GET'])
+def get_recent_games():
+    try:
+        source = request.args.get('source', 'all')
+        games = []
+        
+        if source in ['all', 'steam'] and settings.STEAM_ENABLED:
+            steam_games = steam_crawler.get_recent_games()
+            games.extend(steam_games)
+        
+        if source in ['all', 'ign'] and settings.IGN_ENABLED:
+            ign_games = ign_crawler.get_recent_games()
+            games.extend(ign_games)
+        
+        games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
+        
+        return jsonify({
+            'success': True,
+            'count': len(games),
+            'games': games
+        })
+    except Exception as e:
+        logger.error(f"Error fetching recent games: {str(e)}")
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/games/recommend', methods=['POST'])
+def recommend_games():
+    try:
+        data = request.get_json() or {}
+        user_input = data.get('input', '').strip()
+        preferred_genres = data.get('genres', [])
+        
+        search_keywords = [k.strip() for k in user_input.split() if k.strip()] if user_input else []
+        
+        logger.info(f"Recommendation request - keywords: {search_keywords}, genres: {preferred_genres}")
+        
+        if not search_keywords and not preferred_genres:
+            return jsonify({
+                'success': False,
+                'error': '请提供搜索关键词或选择游戏类型'
+            }), 400
+        
+        games_data = fetch_games_from_sources(search_keywords, preferred_genres)
+        recent_games = games_data.get('games', [])
+        source_counts = games_data.get('source_counts', {})
+        
+        if not recent_games:
+            return jsonify({
+                'success': True,
+                'count': 0,
+                'games': [],
+                'message': '暂时无法获取游戏数据，请稍后再试'
+            })
+        
+        recommended_games = filter_and_rank_games(recent_games, search_keywords, preferred_genres)
+        
+        if not recommended_games:
+            return jsonify({
+                'success': True,
+                'count': 0,
+                'games': [],
+                'message': '未找到匹配的游戏，请尝试其他关键词'
+            })
+        
+        logger.info(f"Selected top {min(len(recommended_games), settings.MAX_RECOMMENDATIONS)} games for recommendation")
+        
+        for i, game in enumerate(recommended_games[:settings.MAX_RECOMMENDATIONS]):
+            logger.info(f"  #{i+1}: {game.get('title')} (score: {game.get('match_score', 0)}, genres: {game.get('genres', [])})")
+        
+        generated_descriptions = []
+        for game in recommended_games[:settings.MAX_RECOMMENDATIONS]:
+            try:
+                description = llm_generator.generate_description(game, user_input)
+                generated_descriptions.append({
+                    'game': game,
+                    'description': description
+                })
+            except Exception as e:
+                logger.error(f"Error generating description for {game.get('title')}: {e}")
+                generated_descriptions.append({
+                    'game': game,
+                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+                })
+        
+        return jsonify({
+            'success': True,
+            'count': len(generated_descriptions),
+            'recommendations': generated_descriptions,
+            'search_criteria': {
+                'keywords': search_keywords,
+                'expanded_keywords': expand_keywords(search_keywords),
+                'genres': preferred_genres
+            },
+            'total_games_analyzed': len(recent_games),
+            'source_stats': {
+                'steam': source_counts.get('steam', 0),
+                'ign': source_counts.get('ign', 0)
+            }
+        })
+    except Exception as e:
+        logger.error(f"Error in recommendation: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/health', methods=['GET'])
+def health_check():
+    return jsonify({
+        'success': True,
+        'status': 'healthy',
+        'timestamp': datetime.now().isoformat(),
+        'llm_provider': settings.LLM_CONFIG['name']
+    })
+
+@app.route('/api/games/detail', methods=['POST'])
+def get_game_detail():
+    try:
+        data = request.get_json() or {}
+        game = data.get('game', {})
+        
+        if not game:
+            return jsonify({
+                'success': False,
+                'error': '缺少游戏信息'
+            }), 400
+        
+        logger.info(f"Fetching details for game: {game.get('title', 'Unknown')}")
+        
+        details = detail_crawler.get_game_details(game)
+        
+        return jsonify({
+            'success': True,
+            'details': details
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching game details: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/games/<app_id>/detail', methods=['GET'])
+def get_steam_game_detail(app_id):
+    try:
+        logger.info(f"Fetching Steam details for app_id: {app_id}")
+        
+        details = detail_crawler.get_steam_app_details(app_id)
+        
+        return jsonify({
+            'success': True,
+            'details': details
+        })
+        
+    except Exception as e:
+        logger.error(f"Error fetching Steam game details: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+if __name__ == '__main__':
+    app.run(
+        debug=settings.DEBUG,
+        host=settings.HOST,
+        port=settings.PORT
+    )
