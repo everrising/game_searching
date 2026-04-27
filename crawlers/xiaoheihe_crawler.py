@@ -27,6 +27,10 @@ class XiaoheiheCrawler(BaseCrawler):
         self._price_cache: Dict[str, Dict[str, Any]] = {}
         self._cache_ttl = 3600
     
+    def get_recent_games(self, count: int = 20) -> List[Dict[str, Any]]:
+        logger.warning("XiaoheiheCrawler.get_recent_games is not implemented, returning empty list")
+        return []
+    
     def search_game(self, game_name: str, steam_app_id: str = '') -> Optional[Dict[str, Any]]:
         try:
             if steam_app_id:

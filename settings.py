@@ -11,13 +11,15 @@
 """
 
 import os
+import secrets
 from typing import Optional
 
 # ==========================================
 # 基础配置
 # ==========================================
 
-SECRET_KEY = os.environ.get('SECRET_KEY', 'game-search-dev-key-2024-change-in-production')
+DEFAULT_SECRET_KEY = secrets.token_hex(32)
+SECRET_KEY = os.environ.get('SECRET_KEY', DEFAULT_SECRET_KEY)
 
 DEBUG = os.environ.get('FLASK_DEBUG', 'true').lower() == 'true'
 
