@@ -782,6 +782,7 @@
         let selectedGenres = new Set();
         let graphChart = null;
         let currentGraphData = null;
+        let gamesCache = {};
         
         document.querySelectorAll('.genre-tag').forEach(tag => {
             tag.addEventListener('click', function() {
@@ -911,7 +912,9 @@
                 const game = item.game;
                 const description = item.description;
                 const matchScore = game.match_score || 0;
-                const gameData = encodeURIComponent(JSON.stringify(game));
+                const gameId = 'game_' + index;
+                
+                gamesCache[gameId] = game;
                 
                 const imageUrl = game.capsule_image || game.image_url || '';
                 
@@ -919,15 +922,15 @@
                     <div class="game-card game-card-with-cover">
                         ${imageUrl ? `
                             <div class="game-cover-container">
-                                <img class="game-cover-image" src="${imageUrl}" alt="${game.title}" 
-                                     onerror="this.parentElement.innerHTML='<div class=\\'game-cover-placeholder\\'><i class=\\'bi bi-image\\'></i></div>'">
+                                <img class="game-cover-image" src="${imageUrl}" alt="${game.title.replace(/"/g, '&quot;')}" 
+                                     onerror="handleImageError(this)">
                             </div>
                         ` : ''}
                         
                         <div class="game-header">
                             <h3 class="game-title">
                                 #${index + 1} 
-                                <span class="game-title-link" onclick='showGameDetail(${JSON.stringify(game).replace(/'/g, "\\'")})'>
+                                <span class="game-title-link" data-game-id="${gameId}">
                                     ${game.title}
                                 </span>
                             </h3>
@@ -984,6 +987,10 @@
             formatted = formatted.replace(/(<li>.*?<\/li>)(?!<\/ul>)/gs, '<ul>$&</ul>');
             
             return `<p>${formatted}</p>`;
+        }
+        
+        function handleImageError(img) {
+            img.parentElement.innerHTML = '<div class="game-cover-placeholder"><i class="bi bi-image"></i></div>';
         }
         
         let gameDetailModal;
@@ -1372,6 +1379,10 @@
             const nodes = graphData.nodes || [];
             const edges = graphData.edges || [];
             
+            console.log('Graph data received:', { nodes: nodes.length, edges: edges.length });
+            console.log('Sample nodes:', nodes.slice(0, 3));
+            console.log('Sample edges:', edges.slice(0, 3));
+            
             if (nodes.length === 0) {
                 showEmptyGraph();
                 return;
@@ -1383,99 +1394,136 @@
             nodes.forEach(node => {
                 if (node.type === 'game') {
                     gameNodes.push({
-                        ...node,
+                        id: node.id,
                         name: node.label || node.title || node.name || 'Unknown',
-                        symbolSize: node.size || 25,
+                        symbolSize: node.size || 20,
                         itemStyle: {
-                            color: node.color || '#667eea'
+                            color: node.color || '#667eea',
+                            borderColor: '#fff',
+                            borderWidth: 2,
+                            shadowBlur: 5,
+                            shadowColor: 'rgba(0, 0, 0, 0.3)'
                         },
                         label: {
-                            show: false
+                            show: false,
+                            position: 'bottom',
+                            fontSize: 10,
+                            color: '#333'
                         },
-                        tooltip: {
-                            formatter: function(params) {
-                                const data = params.data;
-                                let html = `<div class="tooltip-content">`;
-                                html += `<div class="tooltip-game-title">${data.title || data.label}</div>`;
-                                if (data.source) {
-                                    html += `<div class="tooltip-game-info"><i class="bi bi-box"></i> 来源: ${data.source}</div>`;
-                                }
-                                if (data.release_date) {
-                                    html += `<div class="tooltip-game-info"><i class="bi bi-calendar"></i> 发行日期: ${data.release_date}</div>`;
-                                }
-                                if (data.price && data.price !== 'N/A') {
-                                    html += `<div class="tooltip-game-info"><i class="bi bi-tag"></i> 价格: ${data.price}</div>`;
-                                }
-                                if (data.genres && data.genres.length > 0) {
-                                    html += `<div class="tooltip-game-info"><i class="bi bi-tags"></i> 类型: `;
-                                    data.genres.forEach(g => {
-                                        html += `<span class="tooltip-genre-tag">${g}</span>`;
-                                    });
-                                    html += `</div>`;
-                                }
-                                html += `</div>`;
-                                return html;
+                        emphasis: {
+                            label: {
+                                show: true,
+                                fontSize: 12,
+                                fontWeight: 'bold'
                             }
-                        }
+                        },
+                        category: 1,
+                        type: 'game',
+                        title: node.title,
+                        label_text: node.label,
+                        image_url: node.image_url,
+                        capsule_image: node.capsule_image,
+                        source: node.source,
+                        release_date: node.release_date,
+                        price: node.price,
+                        review: node.review,
+                        score: node.score,
+                        app_id: node.app_id,
+                        url: node.url,
+                        match_score: node.match_score,
+                        genres: node.genres,
+                        description: node.description
                     });
                 } else {
                     genreNodes.push({
-                        ...node,
+                        id: node.id,
                         name: node.label || node.name || 'Unknown',
                         symbolSize: node.size || 50,
                         itemStyle: {
-                            color: node.color || '#764ba2'
+                            color: node.color || '#764ba2',
+                            borderColor: '#fff',
+                            borderWidth: 3,
+                            shadowBlur: 10,
+                            shadowColor: 'rgba(0, 0, 0, 0.3)'
                         },
                         label: {
                             show: true,
                             fontSize: 12,
-                            fontWeight: 'bold'
+                            fontWeight: 'bold',
+                            color: '#333'
                         },
-                        tooltip: {
-                            formatter: function(params) {
-                                const data = params.data;
-                                const gameCount = data.game_count || 0;
-                                return `<div class="tooltip-content">
-                                    <div class="tooltip-game-title">${data.label}</div>
-                                    <div class="tooltip-game-info"><i class="bi bi-joystick"></i> 包含 ${gameCount} 个游戏</div>
-                                </div>`;
+                        emphasis: {
+                            label: {
+                                show: true,
+                                fontSize: 14,
+                                fontWeight: 'bold'
                             }
-                        }
+                        },
+                        category: 0,
+                        type: 'genre',
+                        label_text: node.label,
+                        game_count: node.game_count || 0
                     });
                 }
             });
             
             const allNodes = [...genreNodes, ...gameNodes];
             
-            const links = edges.map(edge => ({
-                source: edge.source,
-                target: edge.target,
-                value: edge.weight || 1,
-                lineStyle: {
-                    color: 'rgba(102, 126, 234, 0.4)',
-                    width: 1.5,
-                    curveness: 0.1
-                }
-            }));
+            console.log('Processed nodes:', { genre: genreNodes.length, game: gameNodes.length });
             
-            const categories = [
-                { name: '类型' },
-                { name: '游戏' }
-            ];
-            
-            const maxGameCount = Math.max(...nodes.filter(n => n.type === 'genre').map(n => n.game_count || 0), 1);
-            
+            const nodeIdMap = {};
             allNodes.forEach(node => {
-                if (node.type === 'genre') {
-                    const count = node.game_count || 0;
-                    node.symbolSize = 40 + (count / maxGameCount) * 40;
+                nodeIdMap[node.id] = node;
+            });
+            
+            const links = [];
+            edges.forEach(edge => {
+                const sourceId = edge.source;
+                const targetId = edge.target;
+                
+                if (nodeIdMap[sourceId] && nodeIdMap[targetId]) {
+                    links.push({
+                        source: sourceId,
+                        target: targetId,
+                        value: edge.weight || 1,
+                        lineStyle: {
+                            color: 'rgba(102, 126, 234, 0.5)',
+                            width: 2,
+                            curveness: 0.15,
+                            opacity: 0.7
+                        },
+                        emphasis: {
+                            lineStyle: {
+                                width: 5,
+                                opacity: 1,
+                                color: 'rgba(102, 126, 234, 0.9)'
+                            }
+                        }
+                    });
                 }
             });
+            
+            console.log('Valid links:', links.length);
+            
+            const categories = [
+                { 
+                    name: '游戏类型',
+                    itemStyle: {
+                        color: '#764ba2'
+                    }
+                },
+                { 
+                    name: '游戏',
+                    itemStyle: {
+                        color: '#667eea'
+                    }
+                }
+            ];
             
             const option = {
                 title: {
                     text: '游戏类型关系云图',
-                    subtext: '点击节点高亮显示相关联的游戏和类型',
+                    subtext: '点击节点高亮显示相关联的游戏和类型 | 滚轮缩放 | 拖拽移动',
                     left: 'center',
                     textStyle: {
                         color: '#333',
@@ -1495,16 +1543,70 @@
                     padding: [10, 15],
                     textStyle: {
                         color: '#333'
+                    },
+                    formatter: function(params) {
+                        if (params.dataType === 'edge') {
+                            return '关系连接';
+                        }
+                        
+                        const data = params.data;
+                        let html = `<div style="min-width: 200px;">`;
+                        
+                        if (data.type === 'game') {
+                            html += `<div style="font-size: 14px; font-weight: bold; color: #333; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+                                <span style="color: #667eea;">●</span> ${data.title || data.label_text || data.name}
+                            </div>`;
+                            if (data.source) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-box"></i> 来源: ${data.source}
+                                </div>`;
+                            }
+                            if (data.release_date) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-calendar"></i> 发行日期: ${data.release_date}
+                                </div>`;
+                            }
+                            if (data.price && data.price !== 'N/A') {
+                                html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                    <i class="bi bi-tag"></i> 价格: ${data.price}
+                                </div>`;
+                            }
+                            if (data.genres && data.genres.length > 0) {
+                                html += `<div style="font-size: 12px; color: #666; margin: 8px 0 4px 0;">
+                                    <i class="bi bi-tags"></i> 类型: 
+                                </div>`;
+                                html += `<div style="margin-top: 4px;">`;
+                                data.genres.forEach(g => {
+                                    html += `<span style="display: inline-block; padding: 2px 8px; margin: 2px; background: #e9ecef; border-radius: 10px; font-size: 11px; color: #495057;">${g}</span>`;
+                                });
+                                html += `</div>`;
+                            }
+                        } else {
+                            html += `<div style="font-size: 14px; font-weight: bold; color: #333; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px;">
+                                <span style="color: #764ba2;">■</span> ${data.label_text || data.name}
+                            </div>`;
+                            const gameCount = data.game_count || 0;
+                            html += `<div style="font-size: 12px; color: #666; margin: 4px 0;">
+                                <i class="bi bi-joystick"></i> 包含 ${gameCount} 个游戏
+                            </div>`;
+                        }
+                        
+                        html += `</div>`;
+                        return html;
                     }
                 },
                 legend: {
                     show: true,
-                    data: ['类型', '游戏'],
+                    data: ['游戏类型', '游戏'],
                     top: 50,
                     textStyle: {
-                        color: '#555'
-                    }
+                        color: '#555',
+                        fontSize: 12
+                    },
+                    selectedMode: true
                 },
+                animationDuration: 1500,
+                animationEasingUpdate: 'quinticInOut',
                 series: [{
                     type: 'graph',
                     layout: 'force',
@@ -1515,9 +1617,9 @@
                     links: links,
                     focusNodeAdjacency: true,
                     force: {
-                        repulsion: 400,
-                        gravity: 0.1,
-                        edgeLength: [80, 200],
+                        repulsion: 350,
+                        gravity: 0.15,
+                        edgeLength: [100, 200],
                         layoutAnimation: true
                     },
                     label: {
@@ -1527,19 +1629,19 @@
                         color: '#333'
                     },
                     lineStyle: {
-                        color: 'source',
-                        curveness: 0.1,
-                        opacity: 0.6
+                        color: 'rgba(102, 126, 234, 0.5)',
+                        width: 2,
+                        curveness: 0.15,
+                        opacity: 0.7
                     },
                     emphasis: {
                         focus: 'adjacency',
                         lineStyle: {
-                            width: 4
+                            width: 5,
+                            opacity: 1
                         },
                         label: {
-                            show: true,
-                            fontSize: 12,
-                            fontWeight: 'bold'
+                            show: true
                         }
                     },
                     select: {
@@ -1550,13 +1652,14 @@
                     itemStyle: {
                         borderColor: '#fff',
                         borderWidth: 2,
-                        shadowBlur: 10,
+                        shadowBlur: 5,
                         shadowColor: 'rgba(0, 0, 0, 0.3)'
                     }
                 }]
             };
             
             graphChart.setOption(option, true);
+            console.log('Graph rendered successfully');
         }
         
         function refreshGraph() {

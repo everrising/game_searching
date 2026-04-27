@@ -563,29 +563,78 @@ def refresh_graph():
         
         games = []
         
+        search_terms = [
+            '',
+            '动作',
+            '冒险',
+            '角色扮演',
+            '策略',
+            '射击',
+            '模拟',
+            '休闲',
+            '独立游戏',
+            '多人',
+            '开放世界',
+            '生存',
+            '恐怖',
+            '竞速',
+            '解谜',
+            '体育',
+            '卡牌',
+            '格斗',
+            '像素',
+            '回合制',
+            '沙盒',
+            '合作',
+            '竞技',
+            'RPG',
+            'FPS',
+            'MOBA'
+        ]
+        
         if settings.STEAM_ENABLED:
             try:
-                steam_games = steam_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
-                games.extend(steam_games)
-                logger.info(f"Fetched {len(steam_games)} games from Steam for graph refresh")
+                for term in search_terms[:8]:
+                    try:
+                        steam_games = steam_crawler.search_games(query=term, count=30)
+                        if steam_games:
+                            games.extend(steam_games)
+                            logger.info(f"Fetched {len(steam_games)} Steam games for term: {term or 'popular'}")
+                    except Exception as e:
+                        logger.warning(f"Error fetching Steam games for term '{term}': {e}")
+                        continue
             except Exception as e:
                 logger.warning(f"Steam crawler error during refresh: {e}")
         
         if settings.IGN_ENABLED:
             try:
-                ign_games = ign_crawler.get_recent_games(count=settings.MAX_GAMES_PER_SOURCE)
-                games.extend(ign_games)
-                logger.info(f"Fetched {len(ign_games)} games from IGN for graph refresh")
+                for term in search_terms[:5]:
+                    try:
+                        ign_games = ign_crawler.search_games(query=term, count=20)
+                        if ign_games:
+                            games.extend(ign_games)
+                            logger.info(f"Fetched {len(ign_games)} IGN games for term: {term or 'popular'}")
+                    except Exception as e:
+                        logger.warning(f"Error fetching IGN games for term '{term}': {e}")
+                        continue
             except Exception as e:
                 logger.warning(f"IGN crawler error during refresh: {e}")
         
-        added_count = game_graph.add_games(games)
+        seen_titles = set()
+        unique_games = []
+        for game in games:
+            title = game.get('title', '')
+            if title and title not in seen_titles:
+                seen_titles.add(title)
+                unique_games.append(game)
+        
+        added_count = game_graph.add_games(unique_games)
         
         graph_data = game_graph.get_graph_data()
         
         return jsonify({
             'success': True,
-            'message': f'Successfully refreshed graph. Added {added_count} new games.',
+            'message': f'Successfully refreshed graph. Added {added_count} unique games (from {len(games)} total fetched).',
             'stats': graph_data.get('stats', {})
         })
     except Exception as e:
