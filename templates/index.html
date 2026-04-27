@@ -1093,6 +1093,15 @@
             if (modalElement) {
                 gameDetailModal = new bootstrap.Modal(modalElement);
             }
+            
+            document.addEventListener('click', function(e) {
+                if (e.target.classList.contains('game-title-link')) {
+                    const gameId = e.target.dataset.gameId;
+                    if (gameId && gamesCache[gameId]) {
+                        showGameDetail(gamesCache[gameId]);
+                    }
+                }
+            });
         });
         
         function showGameDetail(game) {

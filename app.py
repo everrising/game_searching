@@ -91,6 +91,24 @@ def fetch_classic_games(search_keywords: List[str] = None, preferred_genres: Lis
     
     classic_games = ign_crawler.get_top_classic_games(genres=all_terms, count=count)
     
+    for game in classic_games:
+        if 'source' not in game:
+            game['source'] = 'IGN经典'
+        if 'app_id' not in game:
+            game['app_id'] = f"ign_{game['title'].replace(' ', '_').lower()}"
+        if 'capsule_image' not in game:
+            game['capsule_image'] = ''
+        if 'image_url' not in game:
+            game['image_url'] = ''
+        if 'review' not in game:
+            game['review'] = ''
+        if 'price' not in game:
+            game['price'] = 'N/A'
+        if 'inferred_genres' not in game:
+            game['inferred_genres'] = False
+        if 'ign_score' not in game and 'score' in game:
+            game['ign_score'] = game['score']
+    
     classic_game_graph.add_games(classic_games)
     logger.info(f"Added {len(classic_games)} classic games to classic game graph")
     
@@ -394,8 +412,9 @@ def recommend_games():
             })
         
         recommended_games = filter_and_rank_games(recent_games, search_keywords, preferred_genres)
+        ranked_classic_games = filter_and_rank_games(classic_games, search_keywords, preferred_genres)
         
-        if not recommended_games and not classic_games:
+        if not recommended_games and not ranked_classic_games:
             return jsonify({
                 'success': True,
                 'count': 0,
@@ -406,7 +425,11 @@ def recommend_games():
         logger.info(f"Selected top {min(len(recommended_games), settings.MAX_RECOMMENDATIONS)} recent games for recommendation")
         
         for i, game in enumerate(recommended_games[:settings.MAX_RECOMMENDATIONS]):
-            logger.info(f"  #{i+1}: {game.get('title')} (score: {game.get('match_score', 0)}, genres: {game.get('genres', [])})")
+            logger.info(f"  #{i+1}: {game.get('title')} (match_score: {game.get('match_score', 0)}, genres: {game.get('genres', [])})")
+        
+        logger.info(f"Selected top {len(ranked_classic_games)} classic games for recommendation")
+        for i, game in enumerate(ranked_classic_games[:10]):
+            logger.info(f"  Classic #{i+1}: {game.get('title')} (match_score: {game.get('match_score', 0)}, ign_score: {game.get('ign_score', game.get('score', 'N/A'))}, genres: {game.get('genres', [])})")
         
         generated_descriptions = []
         for game in recommended_games[:settings.MAX_RECOMMENDATIONS]:
@@ -424,7 +447,7 @@ def recommend_games():
                 })
         
         classic_descriptions = []
-        for game in classic_games[:10]:
+        for game in ranked_classic_games[:10]:
             try:
                 description = llm_generator.generate_description(game, user_input)
                 classic_descriptions.append({
