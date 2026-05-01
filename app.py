@@ -271,24 +271,64 @@ def calculate_match_score(
 def filter_and_rank_games(
     games: List[Dict[str, Any]],
     search_keywords: List[str],
-    preferred_genres: List[str]
+    explicit_genres: List[str],
+    profile_genres: List[str] = None
 ) -> List[Dict[str, Any]]:
+    """
+    筛选和排序游戏
+    
+    优先级规则：
+    1. 首先严格匹配用户明确选择的类型（explicit_genres）
+    2. 画像类型（profile_genres）仅用于调整排序权重，不影响筛选条件
+    3. 如果没有匹配类型的游戏，返回空列表
+    
+    参数:
+        games: 游戏列表
+        search_keywords: 搜索关键词
+        explicit_genres: 用户明确选择的类型（必须严格匹配）
+        profile_genres: 画像推荐的类型（仅影响排序）
+    """
     if not games:
         return []
     
-    has_search_criteria = bool(search_keywords or preferred_genres)
+    profile_genres = profile_genres or []
+    has_explicit_criteria = bool(search_keywords or explicit_genres)
     
+    all_preferred_genres = list(set(explicit_genres + profile_genres))
     expanded_keywords = expand_keywords(search_keywords)
-    logger.info(f"Expanded keywords: {search_keywords} -> {expanded_keywords}")
+    logger.info(f"Filter criteria - keywords: {search_keywords}, explicit genres: {explicit_genres}, profile genres: {profile_genres}")
+    
+    def game_matches_explicit_genres(game: Dict[str, Any]) -> bool:
+        """检查游戏是否匹配用户明确选择的类型"""
+        if not explicit_genres:
+            return True
+        
+        game_genres = [g.lower() for g in game.get('genres', [])]
+        
+        if not game_genres:
+            inferred = infer_game_genre_from_title(game.get('title', ''))
+            if inferred:
+                game_genres = [g.lower() for g in inferred]
+        
+        for explicit_genre in explicit_genres:
+            explicit_lower = explicit_genre.lower()
+            for game_genre in game_genres:
+                if explicit_lower in game_genre or game_genre in explicit_lower:
+                    return True
+        
+        return False
+    
+    filtered_by_genre = [g for g in games if game_matches_explicit_genres(g)]
+    logger.info(f"After explicit genre filter: {len(filtered_by_genre)} games matched out of {len(games)}")
     
     scored_games = []
-    for game in games:
-        score = calculate_match_score(game, search_keywords, preferred_genres, expanded_keywords)
+    for game in filtered_by_genre:
+        score = calculate_match_score(game, search_keywords, all_preferred_genres, expanded_keywords)
         game_copy = game.copy()
         game_copy['match_score'] = score
         scored_games.append(game_copy)
     
-    if has_search_criteria:
+    if has_explicit_criteria:
         scored_with_score = [g for g in scored_games if g['match_score'] > 0]
         scored_with_score.sort(key=lambda x: (x['match_score'], x.get('release_date', '')), reverse=True)
         
@@ -297,10 +337,10 @@ def filter_and_rank_games(
         
         if scored_with_score:
             logger.info(f"Found {len(scored_with_score)} games with score > 0, {len(scored_without_score)} with score = 0")
-            result = scored_with_score + scored_without_score[:5]
+            result = scored_with_score + scored_without_score
         else:
-            logger.info("No games matched criteria, returning popular games as fallback")
-            result = scored_without_score
+            logger.info("No games matched search criteria within explicit genres, returning empty")
+            result = []
     else:
         scored_games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
         result = scored_games
@@ -469,22 +509,25 @@ def recommend_games():
     try:
         data = request.get_json() or {}
         user_input = data.get('input', '').strip()
-        preferred_genres = data.get('genres', [])
+        explicit_genres = data.get('genres', [])
         profile_id = data.get('profile_id', '').strip()
         
         search_keywords = [k.strip() for k in user_input.split() if k.strip()] if user_input else []
         
         player_profile = None
         profile_prefs = get_player_preferences(profile_id)
+        profile_genres = []
+        
         if profile_prefs.get('profile_used'):
             player_profile = profile_manager.load_profile(profile_id)
             if player_profile:
-                preferred_genres = list(set(preferred_genres + profile_prefs.get('top_genres', [])))
-                logger.info(f"Using player profile: {profile_id} - top genres: {profile_prefs.get('top_genres', [])}")
+                profile_genres = profile_prefs.get('top_genres', [])
+                logger.info(f"Using player profile: {profile_id} - top genres (for sorting only): {profile_genres}")
         
-        logger.info(f"Recommendation request - keywords: {search_keywords}, genres: {preferred_genres}, profile_id: {profile_id}")
+        logger.info(f"Recommendation request - keywords: {search_keywords}, explicit genres: {explicit_genres}, profile genres: {profile_genres}, profile_id: {profile_id}")
         
-        games_data = fetch_games_from_sources(search_keywords, preferred_genres)
+        search_genres_for_fetch = explicit_genres if explicit_genres else profile_genres
+        games_data = fetch_games_from_sources(search_keywords, search_genres_for_fetch)
         all_games = games_data.get('games', [])
         source_counts = games_data.get('source_counts', {})
         
@@ -515,22 +558,12 @@ def recommend_games():
                 game['profile_score'] = profile_score
                 game['match_score'] = game.get('match_score', 0) + profile_score * 0.5
         
-        recommended_recent = filter_and_rank_games(recent_games, search_keywords, preferred_genres)
-        recommended_classic = filter_and_rank_games(classic_games, search_keywords, preferred_genres)
-        
-        if not recommended_recent and not recommended_classic:
-            return jsonify({
-                'success': True,
-                'count': 0,
-                'recent_recommendations': [],
-                'classic_recommendations': [],
-                'message': '未找到匹配的游戏，请尝试其他关键词',
-                'player_profile': profile_prefs
-            })
+        recommended_recent = filter_and_rank_games(recent_games, search_keywords, explicit_genres, profile_genres)
+        recommended_classic = filter_and_rank_games(classic_games, search_keywords, explicit_genres, profile_genres)
         
         max_recs = settings.MAX_RECOMMENDATIONS
         
-        logger.info(f"Selected top {min(len(recommended_recent), max_recs)} recent games and {min(len(recommended_classic), max_recs)} classic games")
+        logger.info(f"Filtered - recent: {len(recommended_recent)}, classic: {len(recommended_classic)} (explicit genres: {explicit_genres})")
         
         recent_descriptions = []
         for game in recommended_recent[:max_recs]:
@@ -564,6 +597,30 @@ def recommend_games():
         
         total_count = len(recent_descriptions) + len(classic_descriptions)
         
+        if not recent_descriptions and not classic_descriptions and explicit_genres:
+            return jsonify({
+                'success': True,
+                'count': 0,
+                'recent_recommendations': [],
+                'classic_recommendations': [],
+                'message': f'未找到符合您选择的类型（{", ".join(explicit_genres)}）的游戏，该位置已空出',
+                'player_profile': profile_prefs,
+                'search_criteria': {
+                    'keywords': search_keywords,
+                    'expanded_keywords': expand_keywords(search_keywords),
+                    'explicit_genres': explicit_genres,
+                    'profile_genres': profile_genres
+                },
+                'total_games_analyzed': len(all_games),
+                'recent_games_count': len(recent_games),
+                'classic_games_count': len(classic_games),
+                'source_stats': {
+                    'steam': source_counts.get('steam', 0),
+                    'ign': source_counts.get('ign', 0)
+                },
+                'emotion_definitions': get_all_emotions()
+            })
+        
         return jsonify({
             'success': True,
             'count': total_count,
@@ -572,7 +629,8 @@ def recommend_games():
             'search_criteria': {
                 'keywords': search_keywords,
                 'expanded_keywords': expand_keywords(search_keywords),
-                'genres': preferred_genres
+                'explicit_genres': explicit_genres,
+                'profile_genres': profile_genres
             },
             'total_games_analyzed': len(all_games),
             'recent_games_count': len(recent_games),
