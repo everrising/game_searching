@@ -598,6 +598,138 @@
             border-radius: 8px;
         }
         
+        .emotion-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+        
+        .emotion-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            cursor: help;
+            transition: all 0.2s ease;
+        }
+        
+        .emotion-tag:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        
+        .emotion-tag .emoji {
+            font-size: 1.2rem;
+        }
+        
+        .emotion-score-bar {
+            width: 50px;
+            height: 4px;
+            background: #e9ecef;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+        
+        .emotion-score-fill {
+            height: 100%;
+            border-radius: 2px;
+            transition: width 0.3s ease;
+        }
+        
+        .section-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #e9ecef;
+        }
+        
+        .section-header h3 {
+            margin: 0;
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: #333;
+        }
+        
+        .section-icon {
+            font-size: 1.5rem;
+        }
+        
+        .classic-badge {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            margin-left: 5px;
+        }
+        
+        .recent-badge {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            margin-left: 5px;
+        }
+        
+        .profile-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 15px;
+            border-radius: 10px;
+            margin-top: 10px;
+            font-size: 0.9rem;
+        }
+        
+        .profile-status.active {
+            background: linear-gradient(135deg, #d4fc79 0%, #96e6a1 100%);
+            color: #2d5a2e;
+        }
+        
+        .profile-status.inactive {
+            background: #f8f9fa;
+            color: #666;
+        }
+        
+        .game-history-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 15px;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .history-game-info {
+            flex: 1;
+        }
+        
+        .history-game-title {
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        
+        .history-game-meta {
+            display: flex;
+            gap: 15px;
+            font-size: 0.85rem;
+            color: #666;
+        }
+        
+        .rating-stars {
+            color: #ffc107;
+        }
+        
         @media (max-width: 768px) {
             .header-section h1 {
                 font-size: 1.8rem;
@@ -647,6 +779,18 @@
             
             <div class="search-card">
                 <h2><i class="bi bi-search"></i> 告诉我们您的游戏偏好</h2>
+                
+                <div class="mb-4">
+                    <label class="form-label fw-semibold">玩家画像ID（可选）</label>
+                    <div class="d-flex gap-2">
+                        <input type="text" class="form-control" id="profileIdInput" 
+                               placeholder="输入您的画像ID以获得个性化推荐">
+                        <button type="button" class="btn btn-outline-primary" id="createProfileBtn" title="创建新画像">
+                            <i class="bi bi-person-plus"></i>
+                        </button>
+                    </div>
+                    <div class="form-text text-muted">输入画像ID可根据您的游戏历史获得个性化推荐，或点击+创建新画像</div>
+                </div>
                 
                 <div class="mb-4">
                     <label class="form-label fw-semibold">搜索关键词</label>
@@ -776,6 +920,90 @@
         </div>
     </div>
     
+    <div class="modal fade" id="profileModal" tabindex="-1" aria-labelledby="profileModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content modal-content-custom">
+                <div class="modal-header modal-header-custom">
+                    <h5 class="modal-title" id="profileModalLabel">
+                        <i class="bi bi-person-badge"></i>
+                        创建/编辑玩家画像
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="profileForm">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">玩家昵称</label>
+                            <input type="text" class="form-control" id="playerNameInput" placeholder="输入您的昵称">
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">每周游戏时间（小时）</label>
+                            <input type="number" class="form-control" id="weeklyPlaytimeInput" value="10" min="0" max="168" step="0.5">
+                            <div class="form-text text-muted">请输入您每周平均游戏时间</div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">偏好游戏类型（可多选）</label>
+                            <div class="genre-container" id="favoriteGenresContainer">
+                                {% for genre in genres %}
+                                <span class="genre-tag" data-genre="{{ genre }}">{{ genre }}</span>
+                                {% endfor %}
+                            </div>
+                            <div class="form-text text-muted">选择您喜欢的游戏类型</div>
+                        </div>
+                        
+                        <div class="mb-4">
+                            <label class="form-label fw-semibold">游戏历史记录（可选）</label>
+                            <div id="gameHistoryList">
+                                <div class="game-history-item" data-history-index="0">
+                                    <div class="history-game-info">
+                                        <input type="text" class="form-control form-control-sm mb-2 history-game-title-input" placeholder="游戏名称">
+                                        <div class="row g-2">
+                                            <div class="col-md-4">
+                                                <input type="number" class="form-control form-control-sm history-playtime-input" placeholder="游戏时长(小时)" min="0">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <select class="form-select form-select-sm history-rating-input">
+                                                    <option value="5">⭐⭐⭐⭐⭐ 5星</option>
+                                                    <option value="4">⭐⭐⭐⭐ 4星</option>
+                                                    <option value="3" selected>⭐⭐⭐ 3星</option>
+                                                    <option value="2">⭐⭐ 2星</option>
+                                                    <option value="1">⭐ 1星</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <select class="form-select form-select-sm history-platform-input">
+                                                    <option value="PC">PC</option>
+                                                    <option value="PlayStation">PlayStation</option>
+                                                    <option value="Xbox">Xbox</option>
+                                                    <option value="Switch">Nintendo Switch</option>
+                                                    <option value="Mobile">移动端</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-outline-danger btn-sm remove-history-btn" onclick="removeHistoryItem(this)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-outline-primary btn-sm mt-2" id="addHistoryBtn">
+                                <i class="bi bi-plus"></i> 添加游戏历史
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary-custom" id="saveProfileBtn">
+                        <i class="bi bi-save"></i> 保存画像
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
     <script>
@@ -812,6 +1040,7 @@
         function performSearch() {
             const searchText = searchInput.value.trim();
             const genresArray = Array.from(selectedGenres);
+            const profileId = document.getElementById('profileIdInput').value.trim();
             
             if (!searchText && genresArray.length === 0) {
                 showError('请至少输入搜索关键词或选择一个游戏类型');
@@ -820,15 +1049,21 @@
             
             showLoading();
             
+            const requestBody = {
+                input: searchText,
+                genres: genresArray
+            };
+            
+            if (profileId) {
+                requestBody.profile_id = profileId;
+            }
+            
             fetch('/api/games/recommend', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({
-                    input: searchText,
-                    genres: genresArray
-                })
+                body: JSON.stringify(requestBody)
             })
             .then(response => response.json())
             .then(data => {
@@ -866,12 +1101,106 @@
             `;
         }
         
+        function renderEmotions(game) {
+            const emotions = game.emotions || [];
+            if (emotions.length === 0) return '';
+            
+            let html = '<div class="emotion-tags">';
+            html += '<span style="font-size: 0.85rem; color: #666; font-weight: 500;">情绪分析：</span>';
+            
+            emotions.forEach(emotion => {
+                const scorePercent = Math.round(emotion.score * 100);
+                html += `
+                    <span class="emotion-tag" style="background-color: ${emotion.color}20; border: 1px solid ${emotion.color}40;" 
+                          title="${emotion.description} (${scorePercent}%)">
+                        <span class="emoji">${emotion.emoji}</span>
+                        <span>${emotion.name}</span>
+                        <div class="emotion-score-bar">
+                            <div class="emotion-score-fill" style="width: ${scorePercent}%; background-color: ${emotion.color};"></div>
+                        </div>
+                    </span>
+                `;
+            });
+            
+            html += '</div>';
+            return html;
+        }
+        
+        function renderGameCard(item, index, isRecent = true) {
+            const game = item.game;
+            const description = item.description;
+            const matchScore = game.match_score || 0;
+            const gameId = 'game_' + (isRecent ? 'recent_' : 'classic_') + index;
+            
+            gamesCache[gameId] = game;
+            
+            const imageUrl = game.capsule_image || game.image_url || '';
+            const badgeClass = isRecent ? 'recent-badge' : 'classic-badge';
+            const badgeText = isRecent ? '近期新游' : '经典推荐';
+            
+            return `
+                <div class="game-card game-card-with-cover">
+                    ${imageUrl ? `
+                        <div class="game-cover-container">
+                            <img class="game-cover-image" src="${imageUrl}" alt="${game.title.replace(/"/g, '&quot;')}" 
+                                 onerror="handleImageError(this)">
+                        </div>
+                    ` : ''}
+                    
+                    <div class="game-header">
+                        <h3 class="game-title">
+                            #${index + 1} 
+                            <span class="game-title-link" data-game-id="${gameId}">
+                                ${game.title}
+                            </span>
+                            <span class="${badgeClass}">${badgeText}</span>
+                        </h3>
+                        <div style="display: flex; gap: 10px; align-items: center;">
+                            <span class="game-badge">AI评分: ${matchScore.toFixed(1)}</span>
+                            <span class="game-badge">${game.source}</span>
+                        </div>
+                    </div>
+                    
+                    <div class="game-meta">
+                        ${game.release_date ? `<span class="meta-item"><i class="bi bi-calendar"></i> ${game.release_date}</span>` : ''}
+                        ${game.price && game.price !== 'N/A' ? `<span class="meta-item"><i class="bi bi-tag"></i> ${game.price}</span>` : ''}
+                        ${game.review ? `<span class="meta-item"><i class="bi bi-hand-thumbs-up"></i> ${game.review}</span>` : ''}
+                        ${game.score ? `<span class="meta-item"><i class="bi bi-star"></i> ${game.score}</span>` : ''}
+                    </div>
+                    
+                    ${game.genres && game.genres.length > 0 ? `
+                        <div class="game-genres">
+                            ${game.genres.map(g => `<span class="genre-badge">${g}</span>`).join('')}
+                        </div>
+                    ` : ''}
+                    
+                    ${renderEmotions(game)}
+                    
+                    <div class="game-description">
+                        ${formatDescription(description)}
+                    </div>
+                    
+                    ${game.url ? `
+                        <div class="mt-3">
+                            <a href="${game.url}" target="_blank" class="btn btn-outline-primary btn-sm">
+                                <i class="bi bi-box-arrow-up-right"></i> 查看详情
+                            </a>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+        
         function displayResults(data) {
-            const recommendations = data.recommendations || [];
+            const recentRecommendations = data.recent_recommendations || [];
+            const classicRecommendations = data.classic_recommendations || [];
             const sourceStats = data.source_stats || { steam: 0, ign: 0 };
             const totalAnalyzed = data.total_games_analyzed || 0;
+            const playerProfile = data.player_profile || {};
             
-            if (recommendations.length === 0) {
+            const totalCount = recentRecommendations.length + classicRecommendations.length;
+            
+            if (totalCount === 0) {
                 resultsContent.innerHTML = `
                     <div class="no-results">
                         <i class="bi bi-emoji-frown"></i>
@@ -898,75 +1227,57 @@
                             <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">共分析</span>
                         </div>
                         <div style="text-align: center;">
-                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${recommendations.length}</span>
+                            <span style="display: block; font-size: 2rem; font-weight: 700; color: white;">${totalCount}</span>
                             <span style="font-size: 0.9rem; color: rgba(255,255,255,0.9);">推荐结果</span>
                         </div>
                     </div>
                 </div>
-                <p class="text-muted mb-4">
-                    <i class="bi bi-info-circle"></i> 推荐已按AI打分相关性从高到低排列（#1 最相关）
-                </p>
             `;
             
-            recommendations.forEach((item, index) => {
-                const game = item.game;
-                const description = item.description;
-                const matchScore = game.match_score || 0;
-                const gameId = 'game_' + index;
-                
-                gamesCache[gameId] = game;
-                
-                const imageUrl = game.capsule_image || game.image_url || '';
-                
+            if (playerProfile.profile_used) {
                 html += `
-                    <div class="game-card game-card-with-cover">
-                        ${imageUrl ? `
-                            <div class="game-cover-container">
-                                <img class="game-cover-image" src="${imageUrl}" alt="${game.title.replace(/"/g, '&quot;')}" 
-                                     onerror="handleImageError(this)">
-                            </div>
-                        ` : ''}
-                        
-                        <div class="game-header">
-                            <h3 class="game-title">
-                                #${index + 1} 
-                                <span class="game-title-link" data-game-id="${gameId}">
-                                    ${game.title}
-                                </span>
-                            </h3>
-                            <div style="display: flex; gap: 10px; align-items: center;">
-                                <span class="game-badge">AI评分: ${matchScore.toFixed(1)}</span>
-                                <span class="game-badge">${game.source}</span>
-                            </div>
-                        </div>
-                        
-                        <div class="game-meta">
-                            ${game.release_date ? `<span class="meta-item"><i class="bi bi-calendar"></i> ${game.release_date}</span>` : ''}
-                            ${game.price && game.price !== 'N/A' ? `<span class="meta-item"><i class="bi bi-tag"></i> ${game.price}</span>` : ''}
-                            ${game.review ? `<span class="meta-item"><i class="bi bi-hand-thumbs-up"></i> ${game.review}</span>` : ''}
-                            ${game.score ? `<span class="meta-item"><i class="bi bi-star"></i> ${game.score}</span>` : ''}
-                        </div>
-                        
-                        ${game.genres && game.genres.length > 0 ? `
-                            <div class="game-genres">
-                                ${game.genres.map(g => `<span class="genre-badge">${g}</span>`).join('')}
-                            </div>
-                        ` : ''}
-                        
-                        <div class="game-description">
-                            ${formatDescription(description)}
-                        </div>
-                        
-                        ${game.url ? `
-                            <div class="mt-3">
-                                <a href="${game.url}" target="_blank" class="btn btn-outline-primary btn-sm">
-                                    <i class="bi bi-box-arrow-up-right"></i> 查看详情
-                                </a>
-                            </div>
-                        ` : ''}
+                    <div class="profile-status active mb-4">
+                        <i class="bi bi-person-check-fill"></i>
+                        <strong>已使用玩家画像</strong>
+                        ${playerProfile.player_name ? `：${playerProfile.player_name}` : ''}
+                        ${playerProfile.playtime_category ? `| 游戏类型：${playerProfile.playtime_category}` : ''}
+                        ${playerProfile.game_history_count ? `| 游戏历史：${playerProfile.game_history_count}款` : ''}
                     </div>
                 `;
-            });
+            }
+            
+            if (recentRecommendations.length > 0) {
+                html += `
+                    <div class="section-header">
+                        <span class="section-icon">🆕</span>
+                        <h3>近期新游推荐 <small style="font-size: 0.8rem; color: #666;">(${recentRecommendations.length}款)</small></h3>
+                    </div>
+                `;
+                recentRecommendations.forEach((item, index) => {
+                    html += renderGameCard(item, index, true);
+                });
+            }
+            
+            if (classicRecommendations.length > 0) {
+                html += `
+                    <div class="section-header" style="margin-top: 30px;">
+                        <span class="section-icon">🎮</span>
+                        <h3>经典游戏推荐 <small style="font-size: 0.8rem; color: #666;">(${classicRecommendations.length}款)</small></h3>
+                    </div>
+                `;
+                classicRecommendations.forEach((item, index) => {
+                    html += renderGameCard(item, index, false);
+                });
+            }
+            
+            html += `
+                <div class="text-center mt-4 p-3 bg-light rounded">
+                    <p class="text-muted mb-0">
+                        <i class="bi bi-info-circle"></i> 
+                        情绪标签：🤩兴奋 😊愉悦 💪挑战 😨紧张 🧘平静 🤔好奇 ⚔️竞技 🤝协作 🎨创造 🥰怀旧
+                    </p>
+                </div>
+            `;
             
             resultsContent.innerHTML = html;
         }
@@ -1718,6 +2029,180 @@
                     }, 1000);
                 };
             })(performSearch);
+        });
+        
+        let profileModal;
+        let favoriteGenresInModal = new Set();
+        let historyIndex = 0;
+        
+        function removeHistoryItem(btn) {
+            const historyItem = btn.closest('.game-history-item');
+            if (historyItem) {
+                const allItems = document.querySelectorAll('.game-history-item');
+                if (allItems.length > 1) {
+                    historyItem.remove();
+                }
+            }
+        }
+        
+        function saveProfile() {
+            const playerName = document.getElementById('playerNameInput').value.trim();
+            const weeklyPlaytime = parseFloat(document.getElementById('weeklyPlaytimeInput').value) || 10;
+            
+            const favoriteGenres = Array.from(favoriteGenresInModal);
+            
+            const gameHistory = [];
+            document.querySelectorAll('.game-history-item').forEach(item => {
+                const gameTitle = item.querySelector('.history-game-title-input')?.value.trim();
+                const playtime = parseFloat(item.querySelector('.history-playtime-input')?.value) || 0;
+                const rating = parseInt(item.querySelector('.history-rating-input')?.value) || 3;
+                const platform = item.querySelector('.history-platform-input')?.value || 'PC';
+                
+                if (gameTitle) {
+                    gameHistory.push({
+                        game_title: gameTitle,
+                        genres: [],
+                        playtime_hours: playtime,
+                        rating: rating,
+                        platform: platform
+                    });
+                }
+            });
+            
+            const requestBody = {
+                player_name: playerName,
+                weekly_playtime: weeklyPlaytime,
+                favorite_genres: favoriteGenres
+            };
+            
+            fetch('/api/profile', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(requestBody)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const profileId = data.profile_id;
+                    document.getElementById('profileIdInput').value = profileId;
+                    
+                    if (gameHistory.length > 0) {
+                        let saveCount = 0;
+                        gameHistory.forEach((entry, index) => {
+                            fetch(`/api/profile/${profileId}/history`, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify(entry)
+                            })
+                            .then(() => {
+                                saveCount++;
+                                if (saveCount === gameHistory.length) {
+                                    profileModal.hide();
+                                    alert(`画像创建成功！您的画像ID: ${profileId}\n请保存此ID以便后续使用个性化推荐功能。`);
+                                }
+                            })
+                            .catch(error => {
+                                console.error('Error saving game history:', error);
+                            });
+                        });
+                    } else {
+                        profileModal.hide();
+                        alert(`画像创建成功！您的画像ID: ${profileId}\n请保存此ID以便后续使用个性化推荐功能。`);
+                    }
+                } else {
+                    alert('创建失败: ' + (data.error || '未知错误'));
+                }
+            })
+            .catch(error => {
+                console.error('Error creating profile:', error);
+                alert('创建失败，请稍后重试');
+            });
+        }
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            const createProfileBtn = document.getElementById('createProfileBtn');
+            if (createProfileBtn) {
+                createProfileBtn.addEventListener('click', function() {
+                    const modalElement = document.getElementById('profileModal');
+                    if (modalElement) {
+                        profileModal = new bootstrap.Modal(modalElement);
+                        
+                        favoriteGenresInModal.clear();
+                        modalElement.querySelectorAll('#favoriteGenresContainer .genre-tag').forEach(tag => {
+                            tag.classList.remove('active');
+                        });
+                        
+                        modalElement.querySelectorAll('#favoriteGenresContainer .genre-tag').forEach(tag => {
+                            tag.addEventListener('click', function() {
+                                const genre = this.dataset.genre;
+                                if (favoriteGenresInModal.has(genre)) {
+                                    favoriteGenresInModal.delete(genre);
+                                    this.classList.remove('active');
+                                } else {
+                                    favoriteGenresInModal.add(genre);
+                                    this.classList.add('active');
+                                }
+                            });
+                        });
+                        
+                        profileModal.show();
+                    }
+                });
+            }
+            
+            const saveProfileBtn = document.getElementById('saveProfileBtn');
+            if (saveProfileBtn) {
+                saveProfileBtn.addEventListener('click', saveProfile);
+            }
+            
+            const addHistoryBtn = document.getElementById('addHistoryBtn');
+            if (addHistoryBtn) {
+                addHistoryBtn.addEventListener('click', function() {
+                    historyIndex++;
+                    const gameHistoryList = document.getElementById('gameHistoryList');
+                    if (gameHistoryList) {
+                        const newItem = document.createElement('div');
+                        newItem.className = 'game-history-item';
+                        newItem.dataset.historyIndex = historyIndex;
+                        newItem.innerHTML = `
+                            <div class="history-game-info">
+                                <input type="text" class="form-control form-control-sm mb-2 history-game-title-input" placeholder="游戏名称">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <input type="number" class="form-control form-control-sm history-playtime-input" placeholder="游戏时长(小时)" min="0">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <select class="form-select form-select-sm history-rating-input">
+                                            <option value="5">⭐⭐⭐⭐⭐ 5星</option>
+                                            <option value="4">⭐⭐⭐⭐ 4星</option>
+                                            <option value="3" selected>⭐⭐⭐ 3星</option>
+                                            <option value="2">⭐⭐ 2星</option>
+                                            <option value="1">⭐ 1星</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <select class="form-select form-select-sm history-platform-input">
+                                            <option value="PC">PC</option>
+                                            <option value="PlayStation">PlayStation</option>
+                                            <option value="Xbox">Xbox</option>
+                                            <option value="Switch">Nintendo Switch</option>
+                                            <option value="Mobile">移动端</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-outline-danger btn-sm remove-history-btn" onclick="removeHistoryItem(this)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        `;
+                        gameHistoryList.appendChild(newItem);
+                    }
+                });
+            }
         });
     </script>
 </body>

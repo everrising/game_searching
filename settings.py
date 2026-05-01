@@ -23,7 +23,7 @@ DEBUG = os.environ.get('FLASK_DEBUG', 'true').lower() == 'true'
 
 HOST = os.environ.get('FLASK_HOST', '0.0.0.0')
 
-PORT = int(os.environ.get('FLASK_PORT', 5000))
+PORT = int(os.environ.get('FLASK_PORT', 3000))
 
 # ==========================================
 # 大模型服务配置

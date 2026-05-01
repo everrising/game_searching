@@ -7,8 +7,10 @@ from graph_builder import game_graph
 import settings
 from utils.security import setup_secure_logging
 import logging
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from datetime import datetime
+from player_profile import profile_manager, PlayerProfile, GameHistoryEntry
+from emotion_system import analyze_game_emotions, get_all_emotions, EMOTION_DEFINITIONS
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -305,6 +307,119 @@ def filter_and_rank_games(
     
     return result[:settings.MAX_RECOMMENDATIONS * 2]
 
+def calculate_player_profile_score(game: Dict[str, Any], profile: PlayerProfile) -> float:
+    score = 0.0
+    
+    top_genres = profile.get_top_genres(limit=10)
+    game_genres = [g.lower() for g in game.get('genres', [])]
+    
+    for i, pref_genre in enumerate(top_genres):
+        genre_weight = 1.0 - (i * 0.1)
+        for game_genre in game_genres:
+            if pref_genre.lower() in game_genre or game_genre in pref_genre.lower():
+                score += 10.0 * genre_weight
+                break
+    
+    for pref_genre in profile.favorite_genres:
+        for game_genre in game_genres:
+            if pref_genre.lower() in game_genre or game_genre in pref_genre.lower():
+                score += 15.0
+                break
+    
+    for disliked_genre in profile.disliked_genres:
+        for game_genre in game_genres:
+            if disliked_genre.lower() in game_genre or game_genre in disliked_genre.lower():
+                score -= 20.0
+                break
+    
+    for history_entry in profile.game_history:
+        history_genres = [g.lower() for g in history_entry.genres]
+        for hg in history_genres:
+            for gg in game_genres:
+                if hg in gg or gg in hg:
+                    rating_bonus = (history_entry.rating - 3) * 2.0
+                    playtime_bonus = min(history_entry.playtime_hours / 10.0, 3.0)
+                    score += rating_bonus + playtime_bonus
+                    break
+    
+    return score
+
+def separate_classic_and_recent(games: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    recent_games = []
+    classic_games = []
+    
+    for game in games:
+        release_date_str = game.get('release_date', '')
+        
+        is_classic = False
+        if '201' in release_date_str and '202' not in release_date_str:
+            try:
+                year = int(''.join([c for c in release_date_str if c.isdigit()][:4]))
+                if year < 2020:
+                    is_classic = True
+            except:
+                pass
+        
+        game_title = game.get('title', '').lower()
+        classic_keywords = ['经典', '重制版', '复刻', '重置', 'remake', 'remaster', 'hd', '高清', '周年', '周年纪念']
+        for keyword in classic_keywords:
+            if keyword in game_title:
+                is_classic = True
+                break
+        
+        game_copy = game.copy()
+        if is_classic:
+            game_copy['is_classic'] = True
+            classic_games.append(game_copy)
+        else:
+            game_copy['is_classic'] = False
+            recent_games.append(game_copy)
+    
+    return {
+        'recent': recent_games,
+        'classic': classic_games
+    }
+
+def enhance_game_with_emotions(game: Dict[str, Any]) -> Dict[str, Any]:
+    emotions = analyze_game_emotions(game)
+    game_copy = game.copy()
+    game_copy['emotions'] = emotions
+    if emotions:
+        game_copy['primary_emotion'] = emotions[0]
+    return game_copy
+
+def get_player_preferences(profile_id: Optional[str]) -> Dict[str, Any]:
+    if not profile_id:
+        return {
+            'preferred_genres': [],
+            'top_genres': [],
+            'disliked_genres': [],
+            'weekly_playtime': None,
+            'profile_used': False
+        }
+    
+    profile = profile_manager.load_profile(profile_id)
+    if not profile:
+        return {
+            'preferred_genres': [],
+            'top_genres': [],
+            'disliked_genres': [],
+            'weekly_playtime': None,
+            'profile_used': False
+        }
+    
+    return {
+        'profile_id': profile.profile_id,
+        'player_name': profile.player_name,
+        'preferred_genres': profile.favorite_genres,
+        'top_genres': profile.get_top_genres(limit=10),
+        'disliked_genres': profile.disliked_genres,
+        'weekly_playtime': profile.weekly_playtime_hours,
+        'playtime_category': profile.get_playtime_category(),
+        'game_history_count': len(profile.game_history),
+        'profile_used': True
+    }
+
 @app.route('/')
 def index():
     return render_template('index.html', genres=settings.GAME_GENRES)
@@ -355,73 +470,119 @@ def recommend_games():
         data = request.get_json() or {}
         user_input = data.get('input', '').strip()
         preferred_genres = data.get('genres', [])
+        profile_id = data.get('profile_id', '').strip()
         
         search_keywords = [k.strip() for k in user_input.split() if k.strip()] if user_input else []
         
-        logger.info(f"Recommendation request - keywords: {search_keywords}, genres: {preferred_genres}")
+        player_profile = None
+        profile_prefs = get_player_preferences(profile_id)
+        if profile_prefs.get('profile_used'):
+            player_profile = profile_manager.load_profile(profile_id)
+            if player_profile:
+                preferred_genres = list(set(preferred_genres + profile_prefs.get('top_genres', [])))
+                logger.info(f"Using player profile: {profile_id} - top genres: {profile_prefs.get('top_genres', [])}")
         
-        if not search_keywords and not preferred_genres:
-            return jsonify({
-                'success': False,
-                'error': '请提供搜索关键词或选择游戏类型'
-            }), 400
+        logger.info(f"Recommendation request - keywords: {search_keywords}, genres: {preferred_genres}, profile_id: {profile_id}")
         
         games_data = fetch_games_from_sources(search_keywords, preferred_genres)
-        recent_games = games_data.get('games', [])
+        all_games = games_data.get('games', [])
         source_counts = games_data.get('source_counts', {})
         
-        if not recent_games:
+        if not all_games:
             return jsonify({
                 'success': True,
                 'count': 0,
-                'games': [],
-                'message': '暂时无法获取游戏数据，请稍后再试'
+                'recent_recommendations': [],
+                'classic_recommendations': [],
+                'message': '暂时无法获取游戏数据，请稍后再试',
+                'player_profile': profile_prefs
             })
         
-        recommended_games = filter_and_rank_games(recent_games, search_keywords, preferred_genres)
+        all_games = [enhance_game_with_emotions(g) for g in all_games]
         
-        if not recommended_games:
+        separated = separate_classic_and_recent(all_games)
+        recent_games = separated.get('recent', [])
+        classic_games = separated.get('classic', [])
+        
+        if player_profile:
+            for game in recent_games:
+                profile_score = calculate_player_profile_score(game, player_profile)
+                game['profile_score'] = profile_score
+                game['match_score'] = game.get('match_score', 0) + profile_score * 0.5
+            
+            for game in classic_games:
+                profile_score = calculate_player_profile_score(game, player_profile)
+                game['profile_score'] = profile_score
+                game['match_score'] = game.get('match_score', 0) + profile_score * 0.5
+        
+        recommended_recent = filter_and_rank_games(recent_games, search_keywords, preferred_genres)
+        recommended_classic = filter_and_rank_games(classic_games, search_keywords, preferred_genres)
+        
+        if not recommended_recent and not recommended_classic:
             return jsonify({
                 'success': True,
                 'count': 0,
-                'games': [],
-                'message': '未找到匹配的游戏，请尝试其他关键词'
+                'recent_recommendations': [],
+                'classic_recommendations': [],
+                'message': '未找到匹配的游戏，请尝试其他关键词',
+                'player_profile': profile_prefs
             })
         
-        logger.info(f"Selected top {min(len(recommended_games), settings.MAX_RECOMMENDATIONS)} games for recommendation")
+        max_recs = settings.MAX_RECOMMENDATIONS
         
-        for i, game in enumerate(recommended_games[:settings.MAX_RECOMMENDATIONS]):
-            logger.info(f"  #{i+1}: {game.get('title')} (score: {game.get('match_score', 0)}, genres: {game.get('genres', [])})")
+        logger.info(f"Selected top {min(len(recommended_recent), max_recs)} recent games and {min(len(recommended_classic), max_recs)} classic games")
         
-        generated_descriptions = []
-        for game in recommended_games[:settings.MAX_RECOMMENDATIONS]:
+        recent_descriptions = []
+        for game in recommended_recent[:max_recs]:
             try:
                 description = llm_generator.generate_description(game, user_input)
-                generated_descriptions.append({
+                recent_descriptions.append({
                     'game': game,
                     'description': description
                 })
             except Exception as e:
                 logger.error(f"Error generating description for {game.get('title')}: {e}")
-                generated_descriptions.append({
+                recent_descriptions.append({
                     'game': game,
                     'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
                 })
         
+        classic_descriptions = []
+        for game in recommended_classic[:max_recs]:
+            try:
+                description = llm_generator.generate_description(game, user_input)
+                classic_descriptions.append({
+                    'game': game,
+                    'description': description
+                })
+            except Exception as e:
+                logger.error(f"Error generating description for {game.get('title')}: {e}")
+                classic_descriptions.append({
+                    'game': game,
+                    'description': f"**{game.get('title')}**\n\n{game.get('description', '暂无详细描述')}"
+                })
+        
+        total_count = len(recent_descriptions) + len(classic_descriptions)
+        
         return jsonify({
             'success': True,
-            'count': len(generated_descriptions),
-            'recommendations': generated_descriptions,
+            'count': total_count,
+            'recent_recommendations': recent_descriptions,
+            'classic_recommendations': classic_descriptions,
             'search_criteria': {
                 'keywords': search_keywords,
                 'expanded_keywords': expand_keywords(search_keywords),
                 'genres': preferred_genres
             },
-            'total_games_analyzed': len(recent_games),
+            'total_games_analyzed': len(all_games),
+            'recent_games_count': len(recent_games),
+            'classic_games_count': len(classic_games),
             'source_stats': {
                 'steam': source_counts.get('steam', 0),
                 'ign': source_counts.get('ign', 0)
-            }
+            },
+            'player_profile': profile_prefs,
+            'emotion_definitions': get_all_emotions()
         })
     except Exception as e:
         logger.error(f"Error in recommendation: {str(e)}", exc_info=True)
@@ -639,6 +800,248 @@ def refresh_graph():
         })
     except Exception as e:
         logger.error(f"Error refreshing graph: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profile', methods=['POST'])
+def create_profile():
+    try:
+        data = request.get_json() or {}
+        player_name = data.get('player_name', '').strip()
+        weekly_playtime = float(data.get('weekly_playtime', 10.0))
+        preferred_platforms = data.get('preferred_platforms', ['PC'])
+        favorite_genres = data.get('favorite_genres', [])
+        disliked_genres = data.get('disliked_genres', [])
+        
+        profile = profile_manager.create_profile(player_name)
+        profile.weekly_playtime_hours = weekly_playtime
+        profile.preferred_platforms = preferred_platforms
+        profile.favorite_genres = favorite_genres
+        profile.disliked_genres = disliked_genres
+        
+        profile_manager.save_profile(profile)
+        
+        return jsonify({
+            'success': True,
+            'profile_id': profile.profile_id,
+            'player_name': profile.player_name,
+            'message': '玩家画像创建成功'
+        })
+    except Exception as e:
+        logger.error(f"Error creating profile: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profile/<profile_id>', methods=['GET'])
+def get_profile(profile_id):
+    try:
+        profile = profile_manager.load_profile(profile_id)
+        if not profile:
+            return jsonify({
+                'success': False,
+                'error': '玩家画像不存在'
+            }), 404
+        
+        return jsonify({
+            'success': True,
+            'profile': profile.to_dict()
+        })
+    except Exception as e:
+        logger.error(f"Error getting profile: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profile/<profile_id>', methods=['PUT'])
+def update_profile(profile_id):
+    try:
+        profile = profile_manager.load_profile(profile_id)
+        if not profile:
+            return jsonify({
+                'success': False,
+                'error': '玩家画像不存在'
+            }), 404
+        
+        data = request.get_json() or {}
+        
+        if 'player_name' in data:
+            profile.player_name = data.get('player_name', '').strip()
+        
+        if 'weekly_playtime' in data:
+            profile.weekly_playtime_hours = float(data.get('weekly_playtime', 10.0))
+        
+        if 'preferred_platforms' in data:
+            profile.preferred_platforms = data.get('preferred_platforms', ['PC'])
+        
+        if 'favorite_genres' in data:
+            profile.favorite_genres = data.get('favorite_genres', [])
+        
+        if 'disliked_genres' in data:
+            profile.disliked_genres = data.get('disliked_genres', [])
+        
+        profile_manager.save_profile(profile)
+        
+        return jsonify({
+            'success': True,
+            'profile': profile.to_dict(),
+            'message': '玩家画像更新成功'
+        })
+    except Exception as e:
+        logger.error(f"Error updating profile: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profile/<profile_id>', methods=['DELETE'])
+def delete_profile(profile_id):
+    try:
+        success = profile_manager.delete_profile(profile_id)
+        if not success:
+            return jsonify({
+                'success': False,
+                'error': '玩家画像不存在或删除失败'
+            }), 404
+        
+        return jsonify({
+            'success': True,
+            'message': '玩家画像删除成功'
+        })
+    except Exception as e:
+        logger.error(f"Error deleting profile: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profiles', methods=['GET'])
+def list_profiles():
+    try:
+        profiles = profile_manager.list_profiles()
+        return jsonify({
+            'success': True,
+            'count': len(profiles),
+            'profiles': profiles
+        })
+    except Exception as e:
+        logger.error(f"Error listing profiles: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profile/<profile_id>/history', methods=['POST'])
+def add_game_history(profile_id):
+    try:
+        profile = profile_manager.load_profile(profile_id)
+        if not profile:
+            return jsonify({
+                'success': False,
+                'error': '玩家画像不存在'
+            }), 404
+        
+        data = request.get_json() or {}
+        
+        game_title = data.get('game_title', '').strip()
+        if not game_title:
+            return jsonify({
+                'success': False,
+                'error': '游戏名称不能为空'
+            }), 400
+        
+        genres = data.get('genres', [])
+        playtime_hours = float(data.get('playtime_hours', 0.0))
+        rating = int(data.get('rating', 5))
+        platform = data.get('platform', 'PC')
+        last_played = data.get('last_played', None)
+        
+        entry = GameHistoryEntry(
+            game_title=game_title,
+            genres=genres,
+            playtime_hours=playtime_hours,
+            rating=rating,
+            platform=platform,
+            last_played=last_played
+        )
+        
+        profile.add_game_history(entry)
+        profile_manager.save_profile(profile)
+        
+        return jsonify({
+            'success': True,
+            'message': '游戏历史添加成功',
+            'game_history': [g.to_dict() for g in profile.game_history]
+        })
+    except Exception as e:
+        logger.error(f"Error adding game history: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/profile/<profile_id>/history', methods=['GET'])
+def get_game_history(profile_id):
+    try:
+        profile = profile_manager.load_profile(profile_id)
+        if not profile:
+            return jsonify({
+                'success': False,
+                'error': '玩家画像不存在'
+            }), 404
+        
+        return jsonify({
+            'success': True,
+            'game_history': [g.to_dict() for g in profile.game_history],
+            'top_genres': profile.get_top_genres(limit=10),
+            'playtime_category': profile.get_playtime_category()
+        })
+    except Exception as e:
+        logger.error(f"Error getting game history: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/emotions', methods=['GET'])
+def get_emotions():
+    try:
+        return jsonify({
+            'success': True,
+            'emotions': get_all_emotions()
+        })
+    except Exception as e:
+        logger.error(f"Error getting emotions: {str(e)}", exc_info=True)
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/games/emotions', methods=['POST'])
+def analyze_game_emotions_endpoint():
+    try:
+        data = request.get_json() or {}
+        game = data.get('game', {})
+        
+        if not game:
+            return jsonify({
+                'success': False,
+                'error': '缺少游戏信息'
+            }), 400
+        
+        emotions = analyze_game_emotions(game)
+        
+        return jsonify({
+            'success': True,
+            'emotions': emotions,
+            'primary_emotion': emotions[0] if emotions else None
+        })
+    except Exception as e:
+        logger.error(f"Error analyzing game emotions: {str(e)}", exc_info=True)
         return jsonify({
             'success': False,
             'error': str(e)
