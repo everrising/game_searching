@@ -268,6 +268,135 @@ def calculate_match_score(
     
     return score
 
+def build_genre_synonym_map() -> Dict[str, List[str]]:
+    """
+    构建游戏类型同义词映射表
+    用于灵活匹配相关类型，如"动作"匹配"动作冒险"、"动作角色扮演"等
+    """
+    synonym_map = {}
+    
+    for category, synonyms in KEYWORD_SYNONYMS.items():
+        for syn in synonyms:
+            syn_lower = syn.lower()
+            if syn_lower not in synonym_map:
+                synonym_map[syn_lower] = []
+            for s in synonyms:
+                if s.lower() != syn_lower:
+                    synonym_map[syn_lower].append(s.lower())
+    
+    return synonym_map
+
+GENRE_SYNONYM_MAP = build_genre_synonym_map()
+
+def calculate_genre_match_score(
+    game_genres: List[str],
+    explicit_genres: List[str],
+    profile_genres: List[str]
+) -> float:
+    """
+    计算游戏类型匹配分数
+    
+    评分规则：
+    1. 明确类型完全匹配：+5分（最高优先级）
+    2. 明确类型部分匹配（如"动作"匹配"动作冒险"）：+3分
+    3. 明确类型同义词匹配：+2分
+    4. 画像类型完全匹配：+2分
+    5. 画像类型部分匹配：+1分
+    
+    多标签游戏：只要有一个标签匹配，就获得相应分数
+    """
+    score = 0.0
+    
+    game_genres_lower = [g.lower() for g in game_genres]
+    
+    for explicit_genre in explicit_genres:
+        eg_lower = explicit_genre.lower()
+        
+        for gg_lower in game_genres_lower:
+            if eg_lower == gg_lower:
+                score += 5.0
+                break
+            elif eg_lower in gg_lower or gg_lower in eg_lower:
+                score += 3.0
+                break
+        
+        if eg_lower in GENRE_SYNONYM_MAP:
+            for synonym in GENRE_SYNONYM_MAP[eg_lower]:
+                for gg_lower in game_genres_lower:
+                    if synonym in gg_lower or gg_lower in synonym:
+                        score += 2.0
+                        break
+                else:
+                    continue
+                break
+    
+    for profile_genre in profile_genres:
+        pg_lower = profile_genre.lower()
+        
+        for gg_lower in game_genres_lower:
+            if pg_lower == gg_lower:
+                score += 2.0
+                break
+            elif pg_lower in gg_lower or gg_lower in pg_lower:
+                score += 1.0
+                break
+    
+    return score
+
+def game_matches_genres_flexible(
+    game: Dict[str, Any],
+    explicit_genres: List[str]
+) -> Tuple[bool, float]:
+    """
+    灵活检查游戏是否匹配类型，并返回匹配分数
+    
+    返回：
+    - 是否匹配（bool）
+    - 匹配分数（float）
+    """
+    if not explicit_genres:
+        return (True, 0.0)
+    
+    game_genres = [g.lower() for g in game.get('genres', [])]
+    
+    if not game_genres:
+        inferred = infer_game_genre_from_title(game.get('title', ''))
+        if inferred:
+            game_genres = [g.lower() for g in inferred]
+    
+    total_score = 0.0
+    matched = False
+    
+    for explicit_genre in explicit_genres:
+        eg_lower = explicit_genre.lower()
+        
+        for gg_lower in game_genres:
+            if eg_lower == gg_lower:
+                total_score += 5.0
+                matched = True
+                break
+            elif eg_lower in gg_lower:
+                total_score += 3.0
+                matched = True
+                break
+            elif gg_lower in eg_lower:
+                total_score += 2.0
+                matched = True
+                break
+        
+        if eg_lower in GENRE_SYNONYM_MAP:
+            for synonym in GENRE_SYNONYM_MAP[eg_lower]:
+                for gg_lower in game_genres:
+                    if synonym in gg_lower:
+                        total_score += 1.5
+                        matched = True
+                        break
+                else:
+                    continue
+                break
+    
+    return (matched, total_score)
+
 def filter_and_rank_games(
     games: List[Dict[str, Any]],
     search_keywords: List[str],
@@ -275,75 +404,81 @@ def filter_and_rank_games(
     profile_genres: List[str] = None
 ) -> List[Dict[str, Any]]:
     """
-    筛选和排序游戏
+    筛选和排序游戏 - 灵活处理多标签游戏
     
     优先级规则：
-    1. 首先严格匹配用户明确选择的类型（explicit_genres）
-    2. 画像类型（profile_genres）仅用于调整排序权重，不影响筛选条件
-    3. 如果没有匹配类型的游戏，返回空列表
+    1. 首先匹配用户明确选择的类型（灵活匹配，支持部分匹配和同义词）
+    2. 类型匹配的游戏都保留，按分数排序
+    3. 画像类型仅影响排序权重，不影响筛选条件
+    4. 如果没有匹配类型的游戏，返回空列表（不引入无关游戏）
     
     参数:
         games: 游戏列表
         search_keywords: 搜索关键词
-        explicit_genres: 用户明确选择的类型（必须严格匹配）
+        explicit_genres: 用户明确选择的类型（灵活匹配）
         profile_genres: 画像推荐的类型（仅影响排序）
     """
     if not games:
         return []
     
     profile_genres = profile_genres or []
-    has_explicit_criteria = bool(search_keywords or explicit_genres)
+    has_explicit_genres = bool(explicit_genres)
+    has_search_keywords = bool(search_keywords)
     
     all_preferred_genres = list(set(explicit_genres + profile_genres))
     expanded_keywords = expand_keywords(search_keywords)
+    
     logger.info(f"Filter criteria - keywords: {search_keywords}, explicit genres: {explicit_genres}, profile genres: {profile_genres}")
     
-    def game_matches_explicit_genres(game: Dict[str, Any]) -> bool:
-        """检查游戏是否匹配用户明确选择的类型"""
-        if not explicit_genres:
-            return True
-        
+    matched_games = []
+    
+    for game in games:
         game_genres = [g.lower() for g in game.get('genres', [])]
-        
         if not game_genres:
             inferred = infer_game_genre_from_title(game.get('title', ''))
             if inferred:
                 game_genres = [g.lower() for g in inferred]
         
-        for explicit_genre in explicit_genres:
-            explicit_lower = explicit_genre.lower()
-            for game_genre in game_genres:
-                if explicit_lower in game_genre or game_genre in explicit_lower:
-                    return True
+        genre_match_result = game_matches_genres_flexible(game, explicit_genres)
+        genre_matched = genre_match_result[0]
+        genre_score = genre_match_result[1]
         
-        return False
-    
-    filtered_by_genre = [g for g in games if game_matches_explicit_genres(g)]
-    logger.info(f"After explicit genre filter: {len(filtered_by_genre)} games matched out of {len(games)}")
-    
-    scored_games = []
-    for game in filtered_by_genre:
-        score = calculate_match_score(game, search_keywords, all_preferred_genres, expanded_keywords)
+        if has_explicit_genres and not genre_matched:
+            continue
+        
+        keyword_score = calculate_match_score(game, search_keywords, all_preferred_genres, expanded_keywords)
+        
+        extra_genre_score = calculate_genre_match_score(game_genres, [], profile_genres)
+        
+        total_score = keyword_score + genre_score + extra_genre_score
+        
         game_copy = game.copy()
-        game_copy['match_score'] = score
-        scored_games.append(game_copy)
+        game_copy['match_score'] = total_score
+        game_copy['genre_match_score'] = genre_score
+        game_copy['keyword_score'] = keyword_score
+        matched_games.append(game_copy)
     
-    if has_explicit_criteria:
-        scored_with_score = [g for g in scored_games if g['match_score'] > 0]
-        scored_with_score.sort(key=lambda x: (x['match_score'], x.get('release_date', '')), reverse=True)
+    logger.info(f"After genre filter: {len(matched_games)} games matched out of {len(games)}")
+    
+    if has_search_keywords:
+        scored_with_keyword = [g for g in matched_games if g['keyword_score'] > 0]
+        scored_with_keyword.sort(key=lambda x: (x['match_score'], x.get('release_date', '')), reverse=True)
         
-        scored_without_score = [g for g in scored_games if g['match_score'] == 0]
-        scored_without_score.sort(key=lambda x: x.get('release_date', ''), reverse=True)
+        scored_without_keyword = [g for g in matched_games if g['keyword_score'] == 0]
+        scored_without_keyword.sort(key=lambda x: (x['genre_match_score'], x.get('release_date', '')), reverse=True)
         
-        if scored_with_score:
-            logger.info(f"Found {len(scored_with_score)} games with score > 0, {len(scored_without_score)} with score = 0")
-            result = scored_with_score + scored_without_score
+        if scored_with_keyword:
+            logger.info(f"Found {len(scored_with_keyword)} games with keyword match, {len(scored_without_keyword)} with genre match only")
+            result = scored_with_keyword + scored_without_keyword
         else:
-            logger.info("No games matched search criteria within explicit genres, returning empty")
-            result = []
+            logger.info(f"No keyword matches, returning {len(scored_without_keyword)} games with genre match only")
+            result = scored_without_keyword
     else:
-        scored_games.sort(key=lambda x: x.get('release_date', ''), reverse=True)
-        result = scored_games
+        matched_games.sort(key=lambda x: (x['match_score'], x.get('release_date', '')), reverse=True)
+        result = matched_games
+    
+    if has_explicit_genres and not result:
+        logger.info("No games matched the explicit genre criteria")
     
     return result[:settings.MAX_RECOMMENDATIONS * 2]
 
